@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": [],
+    "skipLibCheck": true,
+    "composite": true,
+    "declaration": true,
+    "noEmit": false,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true
+  }
+}
