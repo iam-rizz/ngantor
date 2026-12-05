@@ -15,21 +15,60 @@ const hasSecretWord = (name: string): boolean => {
   );
 };
 
+const valueRe = new RegExp(VALUE, "y");
+
+// Scans from `i` while `keep` holds; each caller consumes what it scans, so masking stays linear.
+const scan = (s: string, i: number, keep: (c: string) => boolean): number => {
+  let j = i;
+  while (j < s.length && keep(s[j] as string)) j++;
+  return j;
+};
+const notEol = (c: string) => c !== "\n" && c !== "\r";
+
+// End of the secret value that starts at `start`, or -1 when there is none. `header` is for
+// `Name: value` forms, where the value may hold spaces (`X-Auth-Token: Bearer abc`).
+function valueEnd(s: string, start: number, header: boolean): number {
+  const c = s[start];
+  if (c === undefined || !notEol(c)) return -1;
+  if (c === '"' || c === "'") {
+    const close = scan(s, start + 1, (x) => x !== c && notEol(x));
+    // An unterminated quote hides the rest of its line rather than leaking it.
+    if (s[close] !== c) return close;
+  } else if (header) {
+    return scan(s, start, (x) => x !== '"' && x !== "'" && notEol(x));
+  }
+  valueRe.lastIndex = start;
+  return valueRe.exec(s) ? valueRe.lastIndex : -1;
+}
+
 // Only the name and separator are consumed per match, so a non-secret name (like "https:") does not
-// swallow a secret that follows inside its value.
+// swallow a secret that follows inside its value. The optional quote after the name covers JSON keys.
 function maskAssignments(s: string): string {
-  const head = new RegExp(String.raw`${NAME_START}([\w-]+)[ \t]*([=:])[ \t]*`, "g");
-  const value = new RegExp(VALUE, "y");
+  const head = new RegExp(String.raw`${NAME_START}([\w-]+)(["']?)[ \t]*([=:])[ \t]*`, "g");
   let out = "";
   let last = 0;
   for (let m = head.exec(s); m !== null; m = head.exec(s)) {
     const name = m[1] as string;
     if (!hasSecretWord(name)) continue;
-    value.lastIndex = head.lastIndex;
-    const v = value.exec(s);
-    if (!v) continue;
-    out += `${s.slice(last, m.index)}${name}${m[2] === "=" ? "=" : ": "}${MASK}`;
-    last = head.lastIndex = value.lastIndex;
+    const end = valueEnd(s, head.lastIndex, m[3] === ":");
+    if (end === -1) continue;
+    out += `${s.slice(last, m.index)}${name}${m[2]}${m[3] === "=" ? "=" : ": "}${MASK}`;
+    last = head.lastIndex = end;
+  }
+  return out + s.slice(last);
+}
+
+function maskFlags(s: string): string {
+  const head = new RegExp(String.raw`${NAME_START}(--[\w-]+)([ \t]+)(?![-\s])`, "g");
+  let out = "";
+  let last = 0;
+  for (let m = head.exec(s); m !== null; m = head.exec(s)) {
+    const name = m[1] as string;
+    if (!hasSecretWord(name)) continue;
+    const end = valueEnd(s, head.lastIndex, false);
+    if (end === -1) continue;
+    out += `${s.slice(last, m.index)}${name}${m[2]}${MASK}`;
+    last = head.lastIndex = end;
   }
   return out + s.slice(last);
 }
@@ -42,10 +81,7 @@ const PATTERNS: Array<[RegExp, string]> = [
 export function maskSecrets(s: string): string {
   let out = s;
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
-  out = out.replace(
-    new RegExp(String.raw`${NAME_START}(--[\w-]+)([ \t]+)(?!-)(?:${VALUE})`, "g"),
-    (m, name: string, sp: string) => (hasSecretWord(name) ? `${name}${sp}${MASK}` : m),
-  );
+  out = maskFlags(out);
   out = maskAssignments(out);
   return out
     .replace(/\bsk-[A-Za-z0-9_-]{10,}/g, MASK)

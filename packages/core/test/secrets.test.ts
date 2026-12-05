@@ -91,6 +91,32 @@ describe("maskSecrets", () => {
   });
 
   it.each([
+    ["abc", 'curl -H "X-Auth-Token: Bearer abc" https://x'],
+    ["def", "curl -H 'X-Api-Key: abc def' x"],
+    ["def", 'curl -H "X-Auth-Token: abc def'],
+    ["def", 'token="abc def'],
+    ["def", '--token "abc def'],
+    ["def", "export API_KEY='abc def"],
+    ["abc", '{"token": "abc", "user": "bob"}'],
+    ["hunter2", `curl -d '{"password":"hunter2"}' u`],
+  ])("masks header schemes, unterminated quotes and quoted JSON keys: %s in %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
+  it("an unterminated quote masks only to the end of its line", () => {
+    expect(maskSecrets('token="abc def\nnext line')).toBe("token=***\nnext line");
+  });
+
+  it("keeps the header value inside its quotes", () => {
+    expect(maskSecrets('curl -H "X-Auth-Token: Bearer abc" https://x')).toBe(
+      'curl -H "X-Auth-Token: ***" https://x',
+    );
+    expect(maskSecrets('{"token": "abc", "user": "bob"}')).toContain('"user": "bob"');
+  });
+
+  it.each([
     ["--token"],
     ['--token "'],
     ["--key '"],
@@ -99,6 +125,9 @@ describe("maskSecrets", () => {
     ["x-"],
     ["KEY="],
     ["Authorization: "],
+    ['"token": "'],
+    ["X-Auth-Token: Bearer "],
+    ["token='"],
     ["https://"],
     ["sk-"],
   ])("handles 20 KB adversarial input under 50 ms (%s)", (unit) => {
