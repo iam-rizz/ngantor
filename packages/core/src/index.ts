@@ -9,4 +9,5 @@ export {
   RECENT_LIMIT,
 } from "./office";
 export * from "./ratelimit";
+export * from "./redact";
 export { IDLE_AFTER_MS, LEAVE_AFTER_MS, nextDeadline, tick } from "./timers";
