@@ -12,13 +12,17 @@ const canIdle = (agents: Record<string, AgentState>, a: AgentState) =>
   a.status !== "error" &&
   childrenOf(agents, a.id).length === 0;
 
+// A busy subagent keeps its parent present, so the leave clock follows the freshest event in the family.
+const lastActivity = (agents: Record<string, AgentState>, a: AgentState) =>
+  childrenOf(agents, a.id).reduce((m, c) => Math.max(m, c.lastEventAt), a.lastEventAt);
+
 export function tick(state: OfficeState, now: number): { state: OfficeState; changes: Change[] } {
   let agents = state.agents;
   const leaves: Change[] = [];
   const touched = new Set<string>();
 
   for (const a of Object.values(state.agents)) {
-    if (!agents[a.id] || now - a.lastEventAt < LEAVE_AFTER_MS) continue;
+    if (!agents[a.id] || now - lastActivity(agents, a) < LEAVE_AFTER_MS) continue;
     const parentId = a.parentId;
     const r = removeAgentTree(agents, a.id);
     agents = r.agents;
@@ -57,7 +61,9 @@ export function tick(state: OfficeState, now: number): { state: OfficeState; cha
 export function nextDeadline(state: OfficeState): number | null {
   let earliest: number | null = null;
   for (const a of Object.values(state.agents)) {
-    const at = a.lastEventAt + (canIdle(state.agents, a) ? IDLE_AFTER_MS : LEAVE_AFTER_MS);
+    const at = canIdle(state.agents, a)
+      ? a.lastEventAt + IDLE_AFTER_MS
+      : lastActivity(state.agents, a) + LEAVE_AFTER_MS;
     if (earliest === null || at < earliest) earliest = at;
   }
   return earliest;

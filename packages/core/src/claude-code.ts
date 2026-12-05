@@ -6,7 +6,6 @@ export type DetailLevel = "none" | "basic" | "full";
 
 const ID_HEX_CHARS = 16;
 const COMMAND_MAX = 120;
-const ERROR_MAX = 120;
 const DESCRIPTION_MAX = 200;
 // Keeps a long query or URL from pushing detail past the 2 KB event limit, which would drop it entirely.
 const TARGET_MAX = 500;
@@ -35,7 +34,7 @@ const baseName = (p: string) => segments(p).pop();
 function relativeTo(cwd: string | undefined, path: string): string {
   const p = path.replace(/\\/g, "/");
   const isAbsolute = p.startsWith("/") || /^[A-Za-z]:\//.test(p);
-  if (!isAbsolute) return p;
+  if (!isAbsolute) return p.split("/").includes("..") ? (baseName(p) ?? p) : p;
   const root = cwd?.replace(/\\/g, "/").replace(/\/+$/, "");
   if (root && p.startsWith(`${root}/`)) return p.slice(root.length + 1);
   return baseName(p) ?? p;
@@ -126,14 +125,15 @@ export async function mapClaudeCodeHook(
       const input = isRecord(payload.tool_input) ? payload.tool_input : {};
       const detail: Record<string, unknown> = { tool };
       if (hook === "PostToolUseFailure") {
-        const error = str(payload.error);
-        if (error) detail.error = safe(error, ERROR_MAX);
+        // The error text is stderr, i.e. command output, so only the exit code leaves the machine.
+        const code = /^Exit code (\d+)/.exec(str(payload.error) ?? "");
+        if (code) detail.exitCode = Number(code[1]);
       } else {
         const target = targetOf(tool, input, cwd);
         if (target) detail.target = target;
       }
       const description = str(input.description);
-      if (opts.detail === "full" && description)
+      if (opts.detail === "full" && tool === "Bash" && description)
         detail.description = safe(description, DESCRIPTION_MAX);
       const child = subagentId !== undefined;
       return hook === "PreToolUse"

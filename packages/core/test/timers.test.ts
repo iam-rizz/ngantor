@@ -123,6 +123,19 @@ describe("timers", () => {
     expect(nextDeadline(s)).toBe(IDLE_AFTER_MS);
   });
 
+  it("busy subagent keeps parent from leaving", () => {
+    const busy = 29 * 60_000;
+    const s = withLastEvent(withChild(), "c", busy);
+    const at31 = tick(s, 31 * 60_000);
+    expect(at31.changes).toEqual([]);
+    expect(at31.state.agents.p).toBeDefined();
+    expect(nextDeadline(at31.state)).toBe(busy + IDLE_AFTER_MS);
+    const idled = tick(at31.state, busy + IDLE_AFTER_MS).state;
+    expect(nextDeadline(idled)).toBe(busy + LEAVE_AFTER_MS);
+    const at60 = tick(s, 60 * 60_000);
+    expect(at60.state.agents).toEqual({});
+  });
+
   it("nextDeadline returns earliest idle or leave time", () => {
     const s = run([
       [ev({ agentId: "a" }), 1000],

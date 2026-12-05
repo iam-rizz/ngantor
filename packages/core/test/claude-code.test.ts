@@ -163,6 +163,31 @@ describe("detail levels", () => {
     expect((await must(p, "basic")).detail).not.toHaveProperty("description");
   });
 
+  it("relative path with .. keeps only the file name", async () => {
+    const p = { ...fx("PreToolUse-read"), tool_input: { file_path: "../../etc/passwd" } };
+    expect((await must(p)).detail).toEqual({ tool: "Read", target: "passwd" });
+  });
+
+  it("masks credentials in urls", async () => {
+    const f = {
+      ...fx("PreToolUse-read"),
+      tool_name: "WebFetch",
+      tool_input: { url: "https://user:s3cretpass@github.com/x/y" },
+    };
+    expect((await must(f)).detail).toEqual({
+      tool: "WebFetch",
+      target: "https://***@github.com/x/y",
+    });
+  });
+
+  it("full description only for Bash", async () => {
+    const r = {
+      ...fx("PreToolUse-read"),
+      tool_input: { file_path: "/home/user/project/a", description: "d" },
+    };
+    expect((await must(r, "full")).detail).not.toHaveProperty("description");
+  });
+
   it("never copies tool_response or file content", async () => {
     const marker = "TOP-SECRET-MARKER-123";
     const payload = {
@@ -182,17 +207,24 @@ describe("failures", () => {
   it("failed tool maps to error", async () => {
     const ev = await must(fx("PostToolUseFailure-bash"));
     expect(ev).toMatchObject({ kind: "error", parentId: null });
-    expect(ev.detail?.tool).toBe("Bash");
-    expect(ev.detail?.error as string).toContain("Exit code 2");
+    expect(ev.detail).toEqual({ tool: "Bash", exitCode: 2 });
   });
 
-  it("error text truncated to 120 and masked; none drops detail", async () => {
-    const p = { ...fx("PostToolUseFailure-bash"), error: `TOKEN=abc ${"e".repeat(300)}` };
-    const ev = await must(p);
-    const err = ev.detail?.error as string;
-    expect(Array.from(err).length).toBeLessThanOrEqual(120);
-    expect(err).not.toContain("abc");
-    expect((await must(p, "none")).detail).toBeUndefined();
+  it("never sends error text, only the exit code", async () => {
+    for (const level of ["basic", "full"] as const) {
+      const ev = await must(fx("PostToolUseFailure-bash"), level);
+      expect(ev.detail).toEqual({
+        tool: "Bash",
+        exitCode: 2,
+        ...(level === "full" ? { description: expect.any(String) } : {}),
+      });
+      const json = JSON.stringify(ev);
+      expect(json).not.toContain("/nope");
+      expect(json).not.toContain("cannot access");
+    }
+    const noCode = { ...fx("PostToolUseFailure-bash"), error: "boom: secret stderr" };
+    expect((await must(noCode)).detail).toEqual({ tool: "Bash" });
+    expect((await must(fx("PostToolUseFailure-bash"), "none")).detail).toBeUndefined();
   });
 });
 

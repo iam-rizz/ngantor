@@ -20,6 +20,35 @@ describe("maskSecrets", () => {
     expect(out).toContain("***");
   });
 
+  it.each([
+    ["abcdef123", '{"Authorization": "Bearer abcdef123"}'],
+    ["xyz", "{'authorization': 'Basic xyz'}"],
+    ["abc123", "token=abc123"],
+    ["hunter2", "password=hunter2"],
+    ["zzz", "api_key=zzz"],
+    ["Token=x", "Token=x"],
+    ["abcdef", "AWS_SECRET_ACCESS_KEY = abcdef"],
+    ["abc123", "https://api.x.com/v1?access_token=abc123&x=1"],
+    ["foo", "mytool --password foo"],
+    ["foo", "mytool --token foo --verbose"],
+    ["abc", "curl -H 'X-Api-Key: abc' u"],
+    ["s3cretpass", "git clone https://user:s3cretpass@github.com/x/y"],
+  ])("also masks %s in %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
+  it("keeps structure around masked values", () => {
+    expect(maskSecrets("https://api.x.com/v1?access_token=abc123&x=1")).toBe(
+      "https://api.x.com/v1?access_token=***&x=1",
+    );
+    expect(maskSecrets("https://user:s3cretpass@github.com/x/y")).toBe(
+      "https://***@github.com/x/y",
+    );
+    expect(maskSecrets("mytool --token foo --verbose")).toBe("mytool --token *** --verbose");
+  });
+
   it("keeps surrounding text", () => {
     expect(maskSecrets("API_KEY=foo run")).toBe("API_KEY=*** run");
     expect(maskSecrets('DB_PASSWORD="x y" next')).toBe("DB_PASSWORD=*** next");

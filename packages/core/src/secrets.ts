@@ -1,9 +1,18 @@
 const MASK = "***";
 
+// Names that signal a credential; a bare "key" is too common to mask on its own.
+const SECRET_NAME = String.raw`[\w-]*(?:token|secret|passw(?:or)?d|[_-]key|apikey)[\w-]*`;
+
 const PATTERNS: Array<[RegExp, string]> = [
-  [/(authorization\s*:\s*)(?:(?:bearer|token|basic)\s+)?[^\s"']+/gi, `$1${MASK}`],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@"']+@/gi, `$1${MASK}@`],
   [
-    /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S+)/g,
+    /(["']?authorization["']?[ \t]*[:=][ \t]*["']?)(?:(?:bearer|token|basic)\s+)?[^\s"',}]+/gi,
+    `$1${MASK}`,
+  ],
+  [/(\bx-[\w-]*(?:key|token|secret)[\w-]*[ \t]*:[ \t]*)[^\s"']+/gi, `$1${MASK}`],
+  [new RegExp(String.raw`(--${SECRET_NAME}[ \t]+)(?!-)[^\s"']+`, "gi"), `$1${MASK}`],
+  [
+    new RegExp(String.raw`\b(${SECRET_NAME})[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^\s&"']+)`, "gi"),
     `$1=${MASK}`,
   ],
   [/\bsk-[A-Za-z0-9_-]{10,}/g, MASK],
