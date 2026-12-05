@@ -1,6 +1,7 @@
 import {
   clearSessionCookie,
   MIN_SESSION_SECRET_CHARS,
+  PBKDF2_MAX_ITERATIONS,
   parseEvent,
   parseHashList,
   sessionCookie,
@@ -37,10 +38,20 @@ type ErrorCode =
 const fail = (code: ErrorCode, status: 400 | 401 | 403 | 413 | 415 | 429 | 503) =>
   Response.json({ error: code }, { status });
 
+// Structural check only; verifyPassword does the real work and never throws.
+function validHashShape(hash: string): boolean {
+  const parts = hash.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
+  if (!parts[2] || !parts[3]) return false;
+  const iterations = Number(parts[1]);
+  return Number.isInteger(iterations) && iterations >= 1 && iterations <= PBKDF2_MAX_ITERATIONS;
+}
+
 export function loginConfig(env: Env): { user: string; hash: string; secret: string } | null {
   const { NGANTOR_ADMIN_USER: user, NGANTOR_ADMIN_PASSWORD_HASH: hash } = env;
   const secret = env.NGANTOR_SESSION_SECRET;
   if (!user || !hash || !secret || secret.length < MIN_SESSION_SECRET_CHARS) return null;
+  if (!validHashShape(hash)) return null;
   return { user, hash, secret };
 }
 
@@ -123,7 +134,8 @@ app.post("/auth/login", async (c) => {
   if (!config) return fail("login_disabled", 503);
   const req = c.req.raw;
   if (!originOk(req)) return fail("bad_origin", 403);
-  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+  const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") {
     return fail("unsupported_media_type", 415);
   }
   const text = await readCapped(req, MAX_LOGIN_BODY_BYTES);
@@ -148,7 +160,7 @@ app.post("/auth/login", async (c) => {
 
   const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
   const office = officeStub(c.env);
-  // Checked before PBKDF2 so a locked IP costs no CPU and adds no storage.
+  // Checked (and the attempt reserved) before PBKDF2, so a locked IP costs no CPU and parallel guesses are counted.
   const lock = await office.checkLogin(ip);
   if (lock.locked) {
     const res = fail("locked", 429);
@@ -160,7 +172,6 @@ app.post("/auth/login", async (c) => {
   const passwordOk = await verifyPassword(password, config.hash);
   const userOk = timingSafeEqual(username, config.user);
   if (!(userOk && passwordOk)) {
-    await office.loginFailed(ip);
     return fail("bad_credentials", 401);
   }
   await office.loginSucceeded(ip);

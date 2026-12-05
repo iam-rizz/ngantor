@@ -140,6 +140,65 @@ describe("auth", () => {
     expect(cross.status).toBe(403);
   });
 
+  it("parallel wrong logins cannot exceed the attempt limit", async () => {
+    const ip = "203.0.113.60";
+    const results = await Promise.all(Array.from({ length: 10 }, () => login(bad, ip)));
+    const codes = results.map((r) => r.status);
+    expect(codes.filter((c) => c === 401).length).toBe(5);
+    expect(codes.filter((c) => c === 429).length).toBe(5);
+    expect((await login(good, ip)).status).toBe(429);
+  });
+
+  it("rejects Origin null and bounds Retry-After", async () => {
+    expect((await login(good, "198.51.100.5", { Origin: "null" })).status).toBe(403);
+    const ip = "203.0.113.61";
+    for (let i = 0; i < 5; i++) await login(bad, ip);
+    const locked = await login(good, ip);
+    const retry = Number(locked.headers.get("retry-after"));
+    expect(retry).toBeGreaterThan(0);
+    expect(retry).toBeLessThanOrEqual(900);
+  });
+
+  it("accepts content-type parameters but not lookalikes", async () => {
+    const ok = await login(good, "198.51.100.6", {
+      "content-type": "Application/JSON; charset=utf-8",
+    });
+    expect(ok.status).toBe(204);
+    const odd = await login(good, "198.51.100.6", { "content-type": "application/jsonp" });
+    expect(odd.status).toBe(415);
+  });
+
+  it("is disabled for a missing user, missing secret or malformed hash", async () => {
+    const ctx = createExecutionContext();
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(good),
+    };
+    const variants = [
+      { NGANTOR_ADMIN_USER: undefined },
+      { NGANTOR_SESSION_SECRET: undefined },
+      { NGANTOR_ADMIN_PASSWORD_HASH: "garbage" },
+      { NGANTOR_ADMIN_PASSWORD_HASH: "pbkdf2-sha256$100001$aa$bb" },
+      { NGANTOR_ADMIN_PASSWORD_HASH: "pbkdf2-sha256$0$aa$bb" },
+    ];
+    for (const v of variants) {
+      const e = { ...env, ...v } as unknown as Env;
+      const res = await worker.fetch(new Request("http://hub.test/auth/login", init), e, ctx);
+      expect(res.status).toBe(503);
+    }
+    await waitOnExecutionContext(ctx);
+  });
+
+  it("cookie attributes", async () => {
+    const login204 = await login(good, "198.51.100.7");
+    expect(login204.headers.get("set-cookie")).toContain("Path=/");
+    const out = await exports.default.fetch("http://hub.test/auth/logout", { method: "POST" });
+    const c = out.headers.get("set-cookie") ?? "";
+    expect(c).toContain("HttpOnly");
+    expect(c).toContain("SameSite=Lax");
+  });
+
   it("failures survive a DO restart", async () => {
     const ip = "203.0.113.50";
     for (let i = 0; i < 5; i++) await login(bad, ip);

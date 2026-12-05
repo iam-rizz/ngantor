@@ -87,22 +87,22 @@ export class Office extends DurableObject<Env> {
     return "ok";
   }
 
+  // Reserves the attempt as a failure in the same call that checks the lock, so parallel
+  // requests cannot all pass before any of them is counted. Success clears it afterwards.
   async checkLogin(ip: string): Promise<ReturnType<typeof loginLocked>> {
-    return loginLocked(this.loginFailures, ip, Date.now());
-  }
-
-  async loginFailed(ip: string): Promise<void> {
-    await this.saveLoginFailures(recordLoginFailure(this.loginFailures, ip, Date.now()));
+    const now = Date.now();
+    const lock = loginLocked(this.loginFailures, ip, now);
+    if (lock.locked) return lock;
+    // Memory is updated before the await so a concurrent call sees the reservation.
+    this.loginFailures = recordLoginFailure(this.loginFailures, ip, now);
+    await this.ctx.storage.put(LOGIN_FAILURES_KEY, this.loginFailures);
+    return lock;
   }
 
   async loginSucceeded(ip: string): Promise<void> {
     if (!Object.hasOwn(this.loginFailures, ip)) return;
-    await this.saveLoginFailures(clearLoginFailures(this.loginFailures, ip));
-  }
-
-  private async saveLoginFailures(next: LoginFailures): Promise<void> {
-    await this.ctx.storage.put(LOGIN_FAILURES_KEY, next);
-    this.loginFailures = next;
+    this.loginFailures = clearLoginFailures(this.loginFailures, ip);
+    await this.ctx.storage.put(LOGIN_FAILURES_KEY, this.loginFailures);
   }
 
   async alarm(): Promise<void> {
