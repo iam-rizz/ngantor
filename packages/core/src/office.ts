@@ -42,7 +42,7 @@ export const RECENT_LIMIT = 50;
 
 export const emptyOffice = (): OfficeState => ({ agents: {}, ordinals: {}, recent: [] });
 
-const spotFor = (status: Status): Spot => {
+export const spotFor = (status: Status): Spot => {
   switch (status) {
     case "research":
       return "shelf";
@@ -55,7 +55,7 @@ const spotFor = (status: Status): Spot => {
   }
 };
 
-const childrenOf = (agents: Record<string, AgentState>, id: string) =>
+export const childrenOf = (agents: Record<string, AgentState>, id: string) =>
   Object.values(agents).filter((a) => a.parentId === id);
 
 export function removeAgentTree(
@@ -166,7 +166,7 @@ const admit = (
   };
 };
 
-const setStatus = (
+export const setStatus = (
   a: AgentState,
   status: Status,
   now: number,
@@ -185,6 +185,18 @@ const setStatus = (
     else delete next.detail;
   }
   return next;
+};
+
+// A parent stays in the meeting room while it has children; once the last one is gone it returns to its desk.
+export const returnFromMeeting = (
+  agents: Record<string, AgentState>,
+  parentId: string,
+  now: number,
+): AgentState | null => {
+  const parent = agents[parentId];
+  if (!parent || parent.status !== "meeting") return null;
+  if (childrenOf(agents, parentId).length > 0) return null;
+  return setStatus(parent, "active", now, null);
 };
 
 export function applyEvent(
@@ -213,9 +225,9 @@ export function applyEvent(
     const parentId = child.parentId;
     d.agents = removeAgentTree(d.agents, childId).agents;
     d.changes.push({ type: "leave", id: childId });
-    const parent = d.agents[parentId];
-    if (parent && parent.status === "meeting" && childrenOf(d.agents, parentId).length === 0) {
-      d.agents[parentId] = setStatus(parent, "active", now, null);
+    const returned = returnFromMeeting(d.agents, parentId, now);
+    if (returned) {
+      d.agents[parentId] = returned;
       d.changes.push({ type: "upsert", id: parentId });
     }
     return true;

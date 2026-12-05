@@ -1,0 +1,60 @@
+import type { AgentState, Change, OfficeState } from "./office";
+import { removeAgentTree, returnFromMeeting, spotFor } from "./office";
+
+export const IDLE_AFTER_MS = 300_000;
+export const LEAVE_AFTER_MS = 1_800_000;
+
+// Agents waiting on the user or in error stay visible as such; only the 30-minute leave applies to them.
+const canIdle = (a: AgentState) =>
+  a.status !== "idle" && a.status !== "waiting" && a.status !== "error";
+
+export function tick(state: OfficeState, now: number): { state: OfficeState; changes: Change[] } {
+  let agents = state.agents;
+  const leaves: Change[] = [];
+  const touched = new Set<string>();
+
+  for (const a of Object.values(state.agents)) {
+    if (!agents[a.id] || now - a.lastEventAt < LEAVE_AFTER_MS) continue;
+    const parentId = a.parentId;
+    const r = removeAgentTree(agents, a.id);
+    agents = r.agents;
+    for (const id of r.removed) {
+      leaves.push({ type: "leave", id });
+      touched.delete(id);
+    }
+    const parent = parentId === null ? undefined : agents[parentId];
+    const returned = parentId === null || !parent ? null : returnFromMeeting(agents, parentId, now);
+    if (parentId !== null && parent && returned) {
+      // Returning to the desk is not a real event, so the parent keeps its own timers.
+      agents = { ...agents, [parentId]: { ...returned, lastEventAt: parent.lastEventAt } };
+      touched.add(parentId);
+    }
+  }
+
+  for (const a of Object.values(agents)) {
+    if (!canIdle(a) || now - a.lastEventAt < IDLE_AFTER_MS) continue;
+    agents = {
+      ...agents,
+      [a.id]: {
+        ...a,
+        status: "idle",
+        spot: a.desk === null ? "meeting" : spotFor("idle"),
+        statusSince: now,
+      },
+    };
+    touched.add(a.id);
+  }
+
+  if (leaves.length === 0 && touched.size === 0) return { state, changes: [] };
+  const upserts: Change[] = [...touched].map((id) => ({ type: "upsert", id }));
+  return { state: { ...state, agents }, changes: [...leaves, ...upserts] };
+}
+
+export function nextDeadline(state: OfficeState): number | null {
+  let earliest: number | null = null;
+  for (const a of Object.values(state.agents)) {
+    const at = a.lastEventAt + (canIdle(a) ? IDLE_AFTER_MS : LEAVE_AFTER_MS);
+    if (earliest === null || at < earliest) earliest = at;
+  }
+  return earliest;
+}
