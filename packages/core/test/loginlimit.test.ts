@@ -72,4 +72,31 @@ describe("login limiter", () => {
     expect(f.ip0).toBeUndefined();
     expect(f[`ip${LOGIN_TRACKED_IPS + 4}`]).toBeDefined();
   });
+
+  it("handles prototype-like IP keys without throwing", () => {
+    for (const ip of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+      expect(loginLocked({}, ip, 1_000_000)).toEqual({ locked: false });
+      let f = recordLoginFailure({}, "other", 1_000_000);
+      for (let i = 0; i < 5; i++) f = recordLoginFailure(f, ip, 1_000_000 + i);
+      expect(loginLocked(f, ip, 1_000_010).locked).toBe(true);
+      expect(loginLocked(f, "other", 1_000_010)).toEqual({ locked: false });
+      expect(Object.keys(JSON.parse(JSON.stringify(f)))).toContain(ip);
+      expect(loginLocked(clearLoginFailures(f, ip), ip, 1_000_010)).toEqual({ locked: false });
+    }
+    expect(loginLocked(JSON.parse('{"__proto__":[1]}'), "constructor", 5)).toEqual({
+      locked: false,
+    });
+  });
+
+  it("stores at most 5 failures per IP and stays locked", () => {
+    const t = 1_000_000;
+    const f = fail(
+      {},
+      "ip",
+      Array.from({ length: 50 }, (_, i) => t + i),
+    );
+    expect(f.ip).toHaveLength(5);
+    expect(f.ip).toEqual([t + 45, t + 46, t + 47, t + 48, t + 49]);
+    expect(loginLocked(f, "ip", t + 100).locked).toBe(true);
+  });
 });

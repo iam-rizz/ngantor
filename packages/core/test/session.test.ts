@@ -12,7 +12,6 @@ import {
 const SECRET = "s".repeat(32);
 const NOW = 1_700_000_000_000;
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 describe("session", () => {
   it("round-trips user and exp", async () => {
@@ -66,7 +65,39 @@ describe("session", () => {
     expect(
       (await verifySession(`${payload}.${base64urlEncode(sig)}`, SECRET, "rizz", NOW)).ok,
     ).toBe(false);
-    expect(dec.decode(enc.encode("x"))).toBe("x");
+  });
+
+  it("rejects validly signed payloads with bad field types", async () => {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(SECRET),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const signed = async (json: string) => {
+      const payload = base64urlEncode(enc.encode(json));
+      const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload)));
+      return `${payload}.${base64urlEncode(sig)}`;
+    };
+    const future = NOW + 1000;
+    const bad = [
+      `{"u":"rizz","exp":"${future}"}`,
+      `{"u":"rizz","exp":null}`,
+      `{"u":"rizz","exp":NaN}`,
+      `{"u":"rizz"}`,
+      `{"exp":${future}}`,
+      `{"u":5,"exp":${future}}`,
+      `{"u":null,"exp":${future}}`,
+      "null",
+      "[]",
+    ];
+    for (const json of bad) {
+      expect((await verifySession(await signed(json), SECRET, "rizz", NOW)).ok, json).toBe(false);
+    }
+    expect(
+      (await verifySession(await signed(`{"u":"rizz","exp":${future}}`), SECRET, "rizz", NOW)).ok,
+    ).toBe(true);
   });
 
   it("cookie attributes", () => {
