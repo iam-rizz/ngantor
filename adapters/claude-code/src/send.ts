@@ -9,11 +9,19 @@ export interface SendResult {
   error?: string;
 }
 
+const ERROR_CODE = /^[a-z_]{1,32}$/;
+const MAX_ERROR_CHARS = 200;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
+// Hub and network text ends up in a line-oriented log, so it must not be able to forge lines.
+const cleanMessage = (m: string) => m.replace(CONTROL_CHARS, " ").slice(0, MAX_ERROR_CHARS);
+
 async function errorCode(res: Response): Promise<string | undefined> {
   try {
     const body: unknown = await res.json();
     const code = (body as { error?: unknown } | null)?.error;
-    return typeof code === "string" ? code : undefined;
+    return typeof code === "string" && ERROR_CODE.test(code) ? code : undefined;
   } catch {
     return undefined;
   }
@@ -36,6 +44,6 @@ export async function send(
   } catch (e) {
     const name = e instanceof Error ? e.name : "";
     if (name === "TimeoutError" || name === "AbortError") return { status: "timeout" };
-    return { status: "network", error: e instanceof Error ? e.message : undefined };
+    return { status: "network", error: e instanceof Error ? cleanMessage(e.message) : undefined };
   }
 }

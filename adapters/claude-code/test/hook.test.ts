@@ -160,6 +160,27 @@ describe("claude-code hook", () => {
     expect(logLines()[0]).toContain(" http_429 ");
   });
 
+  it("a newline-injecting hub cannot forge extra log lines", async () => {
+    respond = (_req, res) => {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end('{"error":"x\\n2026-01-01T00:00:00Z unauthorized forged"}');
+    };
+    await run(fixture("PreToolUse-read.json"), cfgEnv());
+    expect(logLines()).toHaveLength(1);
+    expect(logLines()[0]).toContain(" http_500 Hub membalas 500");
+    expect(logLines()[0]).not.toContain("forged");
+  });
+
+  it("falls back to detail none and logs bad_config once for an invalid detail", async () => {
+    await run(fixture("PreToolUse-read.json"), { ...cfgEnv(), NGANTOR_DETAIL: "everything" });
+    await run(fixture("PreToolUse-read.json"), { ...cfgEnv(), NGANTOR_DETAIL: "everything" });
+    const body = JSON.parse(seen[0]?.body ?? "{}");
+    expect(body.detail).toBeUndefined();
+    const bad = logLines().filter((l) => l.includes(" bad_config "));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toContain("detail");
+  });
+
   it("exits 0 on malformed stdin and unknown hook event without network call", async () => {
     const a = await run("{not json", cfgEnv());
     const b = await run(JSON.stringify({ hook_event_name: "Whatever", session_id: "s" }), cfgEnv());

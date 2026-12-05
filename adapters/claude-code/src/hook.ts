@@ -35,6 +35,9 @@ export async function runHook(
       warnOnce(home, "bad_config", "NGANTOR_URL atau NGANTOR_TOKEN belum diatur", now());
       return;
     }
+    if (cfg.detailInvalid) {
+      warnOnce(home, "bad_config", "detail harus none, basic, atau full; memakai none", now());
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(stdin);
