@@ -4,6 +4,8 @@ import { base64urlDecode, base64urlEncode, timingSafeEqualBytes } from "./bytes"
 export const PBKDF2_ITERATIONS = 20_000;
 // workerd rejects PBKDF2 above this count.
 export const PBKDF2_MAX_ITERATIONS = 100_000;
+// /auth/login rejects longer usernames or passwords; login-secrets enforces the same cap.
+export const MAX_CREDENTIAL_CHARS = 256;
 
 const ALGORITHM = "pbkdf2-sha256";
 const SALT_BYTES = 16;

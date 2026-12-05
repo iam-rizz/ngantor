@@ -64,7 +64,9 @@ export class Office extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     // Headers come from the Worker, which strips client-supplied x-ngantor-* before setting them.
-    const user = request.headers.get("x-ngantor-user");
+    // The detail channel is only set after the session was verified against NGANTOR_ADMIN_USER,
+    // so that is the signed-in user's name.
+    const user = this.env.NGANTOR_ADMIN_USER;
     const exp = Number(request.headers.get("x-ngantor-session-exp"));
     if (request.headers.get("x-ngantor-channel") === DETAIL_TAG && user && Number.isFinite(exp)) {
       const attachment: DetailAttachment = { user, exp };
@@ -162,6 +164,9 @@ export class Office extends DurableObject<Env> {
   }
 
   // Expiry is enforced per frame: a socket whose session ran out is closed instead of sent to.
+  // Open sockets are not re-checked against NGANTOR_SESSION_SECRET. Rotating it signs everyone
+  // out only because `wrangler secret put` deploys a new version, which restarts this object and
+  // drops its sockets; any rotation path without a redeploy must close detail sockets itself.
   private broadcastDetail(msg: DetailMessage): void {
     const now = Date.now();
     for (const ws of this.ctx.getWebSockets(DETAIL_TAG)) {

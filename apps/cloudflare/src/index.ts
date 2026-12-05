@@ -1,5 +1,6 @@
 import {
   clearSessionCookie,
+  MAX_CREDENTIAL_CHARS,
   MIN_SESSION_SECRET_CHARS,
   PBKDF2_MAX_ITERATIONS,
   parseEvent,
@@ -20,12 +21,10 @@ export { Office };
 
 const MAX_BODY_BYTES = 8192;
 const MAX_LOGIN_BODY_BYTES = 1024;
-const MAX_CREDENTIAL_CHARS = 256;
 const UNKNOWN_IP = "unknown";
 const OFFICE_NAME = "default";
 const CHANNEL_HEADER_PREFIX = "x-ngantor-";
 const CHANNEL_HEADER = "x-ngantor-channel";
-const USER_HEADER = "x-ngantor-user";
 const SESSION_EXP_HEADER = "x-ngantor-session-exp";
 const PUBLIC_CHANNEL = "public";
 const DETAIL_CHANNEL = "detail";
@@ -220,8 +219,10 @@ app.get("/ws", async (c) => {
       Date.now(),
     );
     if (session.ok) {
+      // The admin name is not forwarded: header values must be ByteStrings, so a name outside
+      // Latin-1 would throw here. The DO reads it from NGANTOR_ADMIN_USER, which this session
+      // was just verified against.
       headers.set(CHANNEL_HEADER, DETAIL_CHANNEL);
-      headers.set(USER_HEADER, session.user);
       headers.set(SESSION_EXP_HEADER, String(session.exp));
     }
   }

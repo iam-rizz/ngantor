@@ -89,6 +89,34 @@ test("login - signing in reveals detail and feed", async ({ page, request }) => 
   }
 });
 
+test("login - signing in from the locked card keeps the selected agent", async ({
+  page,
+  request,
+}) => {
+  const marker = marked();
+  await page.goto("/");
+  const name = unique("sel");
+  await ingestWithDetail(request, name, marker);
+  const row = page.getByRole("button", { name: new RegExp(name) });
+  await expect(row).toBeVisible();
+  await row.click();
+  const detail = page.locator(".card.detail");
+  await expect(detail.getByText("Detail tugas disembunyikan untuk publik.")).toBeVisible();
+  try {
+    await detail.getByRole("button", { name: "Masuk untuk lihat" }).click();
+    await page.getByLabel("Nama pengguna").fill(E2E_USER);
+    await page.getByLabel("Kata sandi").fill(E2E_PASSWORD);
+    await page.getByRole("dialog").getByRole("button", { name: "Masuk" }).click();
+    await expect(page.getByRole("button", { name: `${E2E_USER} (keluar)` })).toBeFocused();
+    // No second click: the agent picked before signing in is still the one shown.
+    await expect(detail.getByRole("heading", { name })).toBeVisible();
+    await expect(detail.getByText("Sekarang")).toBeVisible();
+    await expect(detail).toContainText(marker);
+  } finally {
+    await signOut(page);
+  }
+});
+
 test("login - reload keeps the session", async ({ page }) => {
   await page.goto("/");
   try {

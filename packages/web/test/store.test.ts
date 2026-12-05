@@ -223,7 +223,7 @@ describe("Store", () => {
     expect(s.feed[0]).toMatchObject({ agentId: "a", name: "Ana", text: "baru datang" });
   });
 
-  it("reset() returns to an empty public state and notifies", () => {
+  it("reset() drops detail mode, user and feed and notifies", () => {
     const s = new Store();
     s.apply(detailSnap([act(1)]));
     const events: unknown[] = [];
@@ -232,7 +232,41 @@ describe("Store", () => {
     expect(s.mode).toBe("public");
     expect(s.user).toBeNull();
     expect(s.feed).toEqual([]);
-    expect(s.agents.size).toBe(0);
     expect(events).toEqual([{ type: "snapshot" }]);
+  });
+
+  it("reset() keeps the roster but strips detail fields from every agent", () => {
+    const s = new Store();
+    s.apply({
+      v: 1,
+      type: "snapshot",
+      mode: "detail",
+      user: "rizz",
+      agents: [dAgent("a"), { ...dAgent("b"), parentId: "a", project: "ngantor" }],
+      activity: [],
+    });
+    s.reset();
+    expect([...s.agents.keys()]).toEqual(["a", "b"]);
+    expect(s.agents.get("a")).toEqual(agent("a"));
+    expect(s.agents.get("b")).toEqual({ ...agent("b"), parentId: "a", project: "ngantor" });
+    for (const a of s.agents.values()) {
+      expect(a).not.toHaveProperty("detail");
+      expect(a).not.toHaveProperty("source");
+    }
+  });
+
+  it("reset() on a public store keeps the same agents", () => {
+    const s = new Store();
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [agent("a"), agent("b")] });
+    s.reset();
+    expect([...s.agents.values()]).toEqual([agent("a"), agent("b")]);
+  });
+
+  it("a snapshot after reset() still removes agents that are gone", () => {
+    const s = new Store();
+    s.apply(detailSnap([]));
+    s.reset();
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [] });
+    expect(s.agents.size).toBe(0);
   });
 });

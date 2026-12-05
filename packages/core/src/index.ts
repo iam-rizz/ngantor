@@ -12,7 +12,13 @@ export {
   MAX_AGENTS,
   RECENT_LIMIT,
 } from "./office";
-export { hashPassword, PBKDF2_ITERATIONS, PBKDF2_MAX_ITERATIONS, verifyPassword } from "./password";
+export {
+  hashPassword,
+  MAX_CREDENTIAL_CHARS,
+  PBKDF2_ITERATIONS,
+  PBKDF2_MAX_ITERATIONS,
+  verifyPassword,
+} from "./password";
 export * from "./ratelimit";
 export * from "./redact";
 export { maskSecrets } from "./secrets";

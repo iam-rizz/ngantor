@@ -11,7 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 
-const { TEST_TOKEN, TEST_ADMIN_USER, NGANTOR_SESSION_SECRET } = env;
+const { TEST_TOKEN, TEST_ADMIN_USER, TEST_ADMIN_PASSWORD, NGANTOR_SESSION_SECRET } = env;
 const MARKER = "SECRET-MARKER-9f3a";
 const FIVE_MINUTES_MS = 5 * 60_000;
 
@@ -202,10 +202,27 @@ describe("detail websocket", () => {
     det.ws.close();
   });
 
+  it("an admin name outside Latin-1 logs in and gets its detail snapshot", async () => {
+    expect(TEST_ADMIN_USER).toBe("Rizky Ñandú 😀");
+    const res = await exports.default.fetch("https://hub.test/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": "203.0.113.77" },
+      body: JSON.stringify({ username: TEST_ADMIN_USER, password: TEST_ADMIN_PASSWORD }),
+    });
+    expect(res.status).toBe(204);
+    const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(cookie.startsWith(`${SESSION_COOKIE}=`)).toBe(true);
+    const c = await connect({ Cookie: cookie });
+    const snap = await c.next();
+    expect(snap).toMatchObject({ type: "snapshot", mode: "detail" });
+    if (snap.type !== "snapshot" || snap.mode !== "detail") throw new Error("not detail");
+    expect(snap.user).toBe(TEST_ADMIN_USER);
+    c.ws.close();
+  });
+
   it("forged channel headers are ignored", async () => {
     const c = await connect({
-      "x-ngantor-channel": "detail",
-      "X-Ngantor-User": TEST_ADMIN_USER,
+      "X-Ngantor-Channel": "detail",
       "x-ngantor-session-exp": String(Date.now() + 60_000),
     });
     const snap = await c.next();

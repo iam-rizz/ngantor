@@ -118,7 +118,12 @@ test("office - a new target mid-walk ends at the new target", async ({ page, req
   await page.goto("/");
   const name = unique("erin");
   const tag = page.locator("#tags .tag").filter({ hasText: name });
-  const pos = () => tag.evaluate((el) => (el as HTMLElement).style.transform);
+  // A tag outside the camera is hidden and keeps its last on-screen transform, which is stale;
+  // on the 390 px viewport the final spot can be off-screen, so report that as "hidden".
+  const pos = () =>
+    tag.evaluate((el) =>
+      (el as HTMLElement).hidden ? "hidden" : (el as HTMLElement).style.transform,
+    );
 
   expect(await ingest(request, codingEvent(name))).toBe(202);
   await expect(tag).toBeAttached();

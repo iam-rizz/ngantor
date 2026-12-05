@@ -32,6 +32,7 @@ export function renderAuthControl(
     btn = host.ownerDocument.createElement("button");
     btn.type = "button";
     btn.className = "btn ghost";
+    btn.dataset.authControl = "";
     host.append(btn);
   }
   // The admin name is shown only in detail mode, never in the public view.
@@ -142,8 +143,12 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
     pending = false;
     if (!overlay.isConnected) return;
     if (result.ok) {
-      close();
+      overlay.remove();
       deps.onSuccess();
+      // The header button now reads "‹user› (keluar)" (or "Masuk" until the session lands);
+      // the opener is often the locked-card button, which the re-render removes.
+      const header = doc.querySelector<HTMLElement>("[data-auth-control]");
+      (header ?? (opener?.isConnected ? opener : null))?.focus();
       return;
     }
     error.textContent = errorText(result);

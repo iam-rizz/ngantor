@@ -132,12 +132,14 @@ export class Store {
     }
   }
 
-  // Drops all detail state (e.g. the session expired) until the next snapshot arrives.
+  // Downgrades to public on login, logout or an expired session until the next snapshot lands.
+  // The roster stays (stripped of detail) so the selection survives and the scene sees no
+  // one leave; the next snapshot removes anyone who is really gone.
   reset(): void {
     this.mode = "public";
     this.user = null;
     this.feed = [];
-    this.agents = new Map();
+    this.agents = new Map([...this.agents.values()].map((a) => [a.id, toPublic(a)]));
     this.emit({ type: "snapshot" });
   }
 

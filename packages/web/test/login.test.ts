@@ -163,6 +163,29 @@ describe("focus handling", () => {
     expect(document.activeElement).toBe(fresh);
   });
 
+  it("moves focus to the header auth button after a successful login", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    renderAuthControl(host, { mode: "public", user: null });
+    const lock = document.createElement("button");
+    lock.dataset.action = "login";
+    document.body.append(lock);
+    lock.focus();
+    const onSuccess = vi.fn(() => {
+      lock.remove();
+      renderAuthControl(host, { mode: "detail", user: "rizz" });
+    });
+    open(vi.fn<LoginFn>().mockResolvedValue({ ok: true }), onSuccess);
+    field("login-user").value = "rizz";
+    field("login-pass").value = "pw";
+    submitBtn().click();
+    await flush();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".overlay")).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector("button"));
+    expect(document.activeElement?.textContent).toBe("rizz (keluar)");
+  });
+
   it("keeps focus on the header button across re-renders", () => {
     const host = document.createElement("div");
     document.body.append(host);

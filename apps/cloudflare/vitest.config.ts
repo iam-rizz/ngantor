@@ -7,7 +7,8 @@ const TEST_TOKEN_2 = "ngt_live_test-token-secondary";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-const TEST_ADMIN_USER = "rizz";
+// Outside Latin-1 on purpose: the name must never travel in a header (headers are ByteStrings).
+const TEST_ADMIN_USER = "Rizky Ñandú 😀";
 const TEST_ADMIN_PASSWORD = "correct horse battery";
 const TEST_ITERATIONS = 1000;
 
