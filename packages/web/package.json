@@ -6,7 +6,8 @@
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "export-map": "bun scripts/export-map.ts"
   },
   "dependencies": {
     "@ngantor/core": "*",

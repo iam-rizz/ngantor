@@ -1,0 +1,964 @@
+{
+  "type": "map",
+  "version": "1.10",
+  "tiledversion": "1.10.2",
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "infinite": false,
+  "width": 24,
+  "height": 12,
+  "tilewidth": 16,
+  "tileheight": 16,
+  "nextlayerid": 3,
+  "nextobjectid": 29,
+  "tilesets": [
+    {
+      "firstgid": 1,
+      "name": "office",
+      "image": "tileset.png",
+      "imagewidth": 128,
+      "imageheight": 80,
+      "tilewidth": 16,
+      "tileheight": 16,
+      "tilecount": 34,
+      "columns": 8,
+      "tiles": [
+        {
+          "id": 0,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 25,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 26,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": 27,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 28,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 29,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 30,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 31,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "properties": [
+            {
+              "name": "blocked",
+              "type": "bool",
+              "value": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": 1,
+      "name": "floor",
+      "type": "tilelayer",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 12,
+      "data": [
+        1,
+        2,
+        2,
+        1,
+        1,
+        1,
+        2,
+        2,
+        1,
+        1,
+        1,
+        2,
+        2,
+        1,
+        1,
+        1,
+        2,
+        2,
+        1,
+        1,
+        1,
+        2,
+        2,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        12,
+        13,
+        12,
+        14,
+        11,
+        10,
+        15,
+        3,
+        3,
+        16,
+        17,
+        16,
+        18,
+        16,
+        17,
+        16,
+        18,
+        16,
+        17,
+        16,
+        18,
+        16,
+        18,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        16,
+        18,
+        3,
+        3,
+        10,
+        20,
+        21,
+        11,
+        10,
+        20,
+        21,
+        11,
+        10,
+        20,
+        21,
+        11,
+        10,
+        11,
+        19,
+        22,
+        22,
+        22,
+        22,
+        19,
+        10,
+        11,
+        3,
+        3,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        19,
+        23,
+        23,
+        23,
+        23,
+        19,
+        16,
+        18,
+        3,
+        3,
+        10,
+        24,
+        10,
+        11,
+        10,
+        24,
+        10,
+        11,
+        10,
+        24,
+        10,
+        11,
+        10,
+        11,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        10,
+        11,
+        3,
+        3,
+        16,
+        25,
+        26,
+        18,
+        16,
+        25,
+        26,
+        18,
+        16,
+        25,
+        26,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        3,
+        3,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        27,
+        27,
+        27,
+        27,
+        27,
+        10,
+        11,
+        3,
+        3,
+        28,
+        17,
+        16,
+        18,
+        16,
+        17,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        27,
+        29,
+        30,
+        31,
+        27,
+        16,
+        32,
+        3,
+        3,
+        10,
+        20,
+        21,
+        11,
+        10,
+        20,
+        21,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        11,
+        10,
+        27,
+        27,
+        27,
+        27,
+        27,
+        10,
+        11,
+        3,
+        3,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        16,
+        18,
+        3,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        34,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33
+      ]
+    },
+    {
+      "id": 2,
+      "name": "spots",
+      "type": "objectgroup",
+      "visible": true,
+      "opacity": 1,
+      "x": 0,
+      "y": 0,
+      "draworder": "topdown",
+      "objects": [
+        {
+          "id": 1,
+          "name": "",
+          "type": "desk",
+          "x": 40,
+          "y": 72,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "",
+          "type": "desk",
+          "x": 104,
+          "y": 72,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "",
+          "type": "desk",
+          "x": 168,
+          "y": 72,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 2
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "",
+          "type": "desk",
+          "x": 40,
+          "y": 120,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "",
+          "type": "desk",
+          "x": 104,
+          "y": 120,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "",
+          "type": "desk",
+          "x": 168,
+          "y": 120,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "",
+          "type": "desk",
+          "x": 40,
+          "y": 168,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 6
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "",
+          "type": "desk",
+          "x": 104,
+          "y": 168,
+          "point": true,
+          "properties": [
+            {
+              "name": "index",
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "",
+          "type": "shelf",
+          "x": 24,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 10,
+          "name": "",
+          "type": "shelf",
+          "x": 40,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 11,
+          "name": "",
+          "type": "shelf",
+          "x": 56,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 12,
+          "name": "",
+          "type": "shelf",
+          "x": 72,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 13,
+          "name": "",
+          "type": "shelf",
+          "x": 88,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 14,
+          "name": "",
+          "type": "shelf",
+          "x": 104,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 15,
+          "name": "",
+          "type": "meeting",
+          "x": 248,
+          "y": 56,
+          "point": true
+        },
+        {
+          "id": 16,
+          "name": "",
+          "type": "meeting",
+          "x": 328,
+          "y": 72,
+          "point": true
+        },
+        {
+          "id": 17,
+          "name": "",
+          "type": "meeting",
+          "x": 280,
+          "y": 88,
+          "point": true
+        },
+        {
+          "id": 18,
+          "name": "",
+          "type": "meeting",
+          "x": 328,
+          "y": 56,
+          "point": true
+        },
+        {
+          "id": 19,
+          "name": "",
+          "type": "meeting",
+          "x": 248,
+          "y": 72,
+          "point": true
+        },
+        {
+          "id": 20,
+          "name": "",
+          "type": "meeting",
+          "x": 296,
+          "y": 88,
+          "point": true
+        },
+        {
+          "id": 21,
+          "name": "",
+          "type": "sofa",
+          "x": 280,
+          "y": 136,
+          "point": true
+        },
+        {
+          "id": 22,
+          "name": "",
+          "type": "sofa",
+          "x": 296,
+          "y": 136,
+          "point": true
+        },
+        {
+          "id": 23,
+          "name": "",
+          "type": "sofa",
+          "x": 312,
+          "y": 136,
+          "point": true
+        },
+        {
+          "id": 24,
+          "name": "",
+          "type": "coffee",
+          "x": 264,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 25,
+          "name": "",
+          "type": "coffee",
+          "x": 280,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 26,
+          "name": "",
+          "type": "coffee",
+          "x": 296,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 27,
+          "name": "",
+          "type": "coffee",
+          "x": 312,
+          "y": 40,
+          "point": true
+        },
+        {
+          "id": 28,
+          "name": "",
+          "type": "door",
+          "x": 184,
+          "y": 184,
+          "point": true
+        }
+      ]
+    }
+  ]
+}
