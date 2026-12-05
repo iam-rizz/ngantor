@@ -1,4 +1,5 @@
 export * from "./auth";
+export { base64urlDecode, base64urlEncode, timingSafeEqual, timingSafeEqualBytes } from "./bytes";
 export type { DetailLevel } from "./claude-code";
 export { mapClaudeCodeHook } from "./claude-code";
 export * from "./event";
@@ -10,6 +11,7 @@ export {
   MAX_AGENTS,
   RECENT_LIMIT,
 } from "./office";
+export { hashPassword, PBKDF2_ITERATIONS, PBKDF2_MAX_ITERATIONS, verifyPassword } from "./password";
 export * from "./ratelimit";
 export * from "./redact";
 export { maskSecrets } from "./secrets";

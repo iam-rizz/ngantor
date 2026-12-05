@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "token": "bun scripts/token.ts",
+    "login-secrets": "bun scripts/login-secrets.ts",
     "dev": "wrangler dev"
   },
   "dependencies": {
