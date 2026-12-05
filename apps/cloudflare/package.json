@@ -1,0 +1,20 @@
+{
+  "name": "@ngantor/cloudflare",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "token": "bun scripts/token.ts",
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@ngantor/core": "*",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "wrangler": "^4.171.0"
+  }
+}
