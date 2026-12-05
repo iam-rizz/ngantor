@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ngantor Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool with a game inside: playful office, calm controls
+   IDEA a real pixel office floor seen from above, like a Gather Town room
+   PICTURE the live office canvas itself, agents walking between desk, shelf, meeting table, sofa
+   COLOUR white housing, ink #17181c, tomato #e4572e accent; office uses warm wood + its own palette
+   TYPE Pixelify Sans for the wordmark and section names + Schibsted Grotesk for text
+   LAYOUT laptop: office 2/3 left, roster + detail + feed right; phone: title, office (pan sideways), roster, detail, feed */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121316);--ink:light-dark(#17181c,#ecebe7);--soft:light-dark(#5b5e66,#a4a6ad);--panel:light-dark(#f1f0ed,#1c1e22);--panel2:light-dark(#e6e4df,#26282d);--accent:#e4572e;--ok:#2f9e5b;--info:#3b78c4;--warn:#d08a12;--bad:#d63c3c;--idle:#8a8d94;--teal:#1f8f8f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px max(3vw,16px)}
+.brand{font:700 32px/1 "Pixelify Sans",monospace;letter-spacing:-.01em;margin:0}
+.brand span{color:var(--accent)}
+.office{color:var(--soft);font-size:15px}
+.live{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.live i{width:10px;height:10px;border-radius:50%;background:var(--ok);display:block}
+.spacer{flex:1}
+.mode{display:flex;background:var(--panel);border-radius:999px;padding:4px}
+.mode button{font:600 15px/1 inherit;font-family:inherit;border:0;background:transparent;color:var(--ink);padding:10px 16px;min-height:44px;border-radius:999px;cursor:pointer}
+.mode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.mode button:focus-visible,.row:focus-visible,.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;padding:0 max(3vw,16px) 24px}
+.stagewrap{position:relative;background:#2a2d36;border-radius:6px;overflow:hidden;align-self:start}
+.viewport{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.world{position:relative;width:max(100%,720px);aspect-ratio:384/176}
+.world canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;cursor:pointer}
+.tag{position:absolute;transform:translate(-50%,2px);font:600 13px/1 "Schibsted Grotesk",sans-serif;color:#fff;background:rgba(18,19,22,.82);padding:4px 7px;border-radius:4px;white-space:nowrap;pointer-events:none}
+.tag.sel{background:var(--accent)}
+.tag.sub{background:rgba(31,143,143,.92)}
+.badge{position:absolute;right:10px;bottom:10px;font:600 13px/1 "Schibsted Grotesk",sans-serif;color:#17181c;background:#fff;padding:6px 9px;border-radius:4px;text-decoration:none}
+.badge b{font-family:"Pixelify Sans",monospace}
+.hint{position:absolute;left:10px;bottom:10px;font-size:13px;color:#fff;background:rgba(18,19,22,.7);padding:6px 9px;border-radius:4px}
+aside,.left{display:grid;gap:16px;align-content:start}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(12em,1fr));gap:10px 20px;margin:0;padding:0;list-style:none;font-size:15px}
+.legend li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+.legend b{display:block}
+.legend span{color:var(--soft);font-size:14px}
+.card{background:var(--panel);border-radius:6px;padding:16px}
+.card h2{font:700 20px/1.1 "Pixelify Sans",monospace;margin:0 0 12px}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:var(--ink);font:inherit;padding:8px 6px;min-height:44px;border-radius:4px;cursor:pointer}
+.row:hover{background:var(--panel2)}
+.row[aria-current=true]{background:var(--panel2)}
+.dot{width:12px;height:12px;border-radius:3px}
+.who{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.st{font-style:normal;font-size:13px;font-weight:600;padding:4px 8px;border-radius:4px;color:#fff;white-space:nowrap}
+.detail p{margin:0 0 8px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:8px 0 12px;font-size:15px}
+.kv dt{color:var(--soft)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.kv code{font-size:14px}
+.lock{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--panel2);padding:12px;border-radius:4px;font-size:15px}
+.btn{font:600 15px/1 inherit;font-family:inherit;border:0;background:var(--accent);color:#fff;padding:12px 16px;min-height:44px;border-radius:999px;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.hist{list-style:none;margin:0;padding:0;font-size:14px}
+.hist li{padding:4px 0}
+.hist time{color:var(--soft);margin-right:8px;font-variant-numeric:tabular-nums}
+.feed{list-style:none;margin:0;padding:0;font-size:15px;max-height:260px;overflow:auto}
+.feed li{padding:6px 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+.feed time{color:var(--soft);font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--soft);margin:0;padding:0 max(3vw,16px) 24px}
+.overlay{position:fixed;inset:0;background:rgba(10,10,12,.55);display:grid;place-items:center;padding:16px;z-index:5}
+.login{background:var(--bg);color:var(--ink);border-radius:8px;padding:24px;width:min(100%,380px)}
+.login h2{font:700 26px/1.1 "Pixelify Sans",monospace;margin:0 0 6px}
+.login label{display:block;font-weight:600;margin:14px 0 6px}
+.login input{width:100%;font:16px inherit;font-family:inherit;padding:10px 12px;border-radius:4px;border:2px solid var(--panel2);background:var(--bg);color:var(--ink)}
+.login input:focus{outline:none;border-color:var(--accent)}
+.login .acts{display:flex;gap:10px;margin-top:18px;justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.left{display:contents}aside{order:1}.legendcard{order:2}}
+@media(max-width:600px){.brand{font-size:28px}.spacer{display:none}.hint{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 class="brand">Ngantor<span>.</span></h1>
+  <div class="office">Kantor Rizz</div>
+  <div class="live"><i></i><span id="count">0 agent di kantor</span></div>
+  <div class="spacer"></div>
+  <div class="mode" role="group" aria-label="Mode tampilan">
+    <button id="mPub" aria-pressed="true">Publik</button>
+    <button id="mLog" aria-pressed="false">Masuk</button>
+  </div>
+</header>
+
+<main>
+  <div class="left">
+  <section class="stagewrap" aria-label="Kantor virtual">
+    <div class="viewport" id="vp">
+      <div class="world" id="world"><canvas id="cv" width="384" height="176" aria-label="Denah kantor pixel dengan agent yang bekerja"></canvas></div>
+    </div>
+    <span class="hint">Ketuk karakter untuk detail</span>
+    <a class="badge" href="#">Made with <b>Ngantor</b></a>
+  </section>
+  <div class="card legendcard">
+    <h2>Arti gerakan</h2>
+    <ul class="legend">
+      <li><i class="st" style="background:var(--ok)">Coding</i><div><b>Duduk di meja, layar hijau</b><span>Edit, Write</span></div></li>
+      <li><i class="st" style="background:var(--info)">Riset</i><div><b>Jalan ke rak buku</b><span>Read, WebSearch, WebFetch</span></div></li>
+      <li><i class="st" style="background:#4b5563">Perintah</i><div><b>Di meja, ikon terminal</b><span>Bash, test, build</span></div></li>
+      <li><i class="st" style="background:var(--teal)">Rapat</i><div><b>Ke meja rapat bersama asisten</b><span>Subagent mulai</span></div></li>
+      <li><i class="st" style="background:var(--warn)">Pesan</i><div><b>Amplop di atas kepala</b><span>Telegram masuk (Hermes)</span></div></li>
+      <li><i class="st" style="background:var(--bad)">Masalah</i><div><b>Tanda seru, layar merah berkedip</b><span>Error, test gagal</span></div></li>
+      <li><i class="st" style="background:var(--idle)">Idle</i><div><b>Ke sofa atau pantry</b><span>Tidak ada event 5 menit</span></div></li>
+      <li><i class="st" style="background:var(--idle)">Pulang</i><div><b>Jalan keluar lewat pintu</b><span>Idle 30 menit, sesi selesai</span></div></li>
+    </ul>
+  </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>Di kantor</h2>
+      <div id="roster"></div>
+    </div>
+    <div class="card detail" id="detail"></div>
+    <div class="card">
+      <h2>Aktivitas</h2>
+      <ul class="feed" id="feed"></ul>
+    </div>
+  </aside>
+</main>
+<p class="note">Mockup: semua agent, event, dan login di halaman ini adalah simulasi contoh, belum terhubung ke hub.</p>
+
+<div class="overlay" id="ov" hidden>
+  <form class="login" id="lf">
+    <h2>Masuk ke Ngantor</h2>
+    <p style="margin:0;color:var(--soft);font-size:15px">Detail tugas, file, dan perintah hanya terlihat setelah masuk.</p>
+    <label for="u">Nama pengguna</label>
+    <input id="u" autocomplete="username" value="rizz">
+    <label for="p">Kata sandi</label>
+    <input id="p" type="password" autocomplete="current-password" placeholder="apa saja (demo)">
+    <div class="acts">
+      <button type="button" class="btn ghost" id="lc">Batal</button>
+      <button type="submit" class="btn">Masuk</button>
+    </div>
+  </form>
+</div>
+
+<script>
+{
+const T=16,W=24,H=11;
+const MAP=[
+"#WW###WW###WW###WW###WW#",
+"#BBBBBB.........KKKC..P#",
+"#......................#",
+"#.dd..dd..dd....TTTT...#",
+"#...............TTTT...#",
+"#......................#",
+"#.dd..dd..dd...........#",
+"#......................#",
+"#P...............SSS..P#",
+"#......................#",
+"###########E############"];
+const walk=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&".ES".includes(MAP[y][x]);
+const DESKS=[[2,4],[6,4],[10,4],[2,7],[6,7],[10,7]];
+const SPOTS={riset:[[1,2],[2,2],[3,2],[4,2],[5,2],[6,2]],meeting:[[15,3],[15,4],[20,3],[20,4],[17,5],[18,5]],coffee:[[16,2],[17,2],[18,2],[19,2]],sofa:[[17,8],[18,8],[19,8]]};
+const DOOR=[11,10];
+const ST={
+ coding:{t:"Sedang coding",c:"var(--ok)",i:"dots"},
+ riset:{t:"Sedang riset",c:"var(--info)",i:"book"},
+ cmd:{t:"Menjalankan perintah",c:"#4b5563",i:"term"},
+ meeting:{t:"Rapat dengan asisten",c:"var(--teal)",i:"talk"},
+ msg:{t:"Menerima pesan",c:"var(--warn)",i:"mail"},
+ tool:{t:"Memakai tool",c:"#4b5563",i:"gear"},
+ error:{t:"Ada masalah",c:"var(--bad)",i:"bang"},
+ idle:{t:"Santai (idle)",c:"var(--idle)",i:"zz"},
+ leave:{t:"Pulang",c:"var(--idle)",i:null},
+ arrive:{t:"Baru datang",c:"var(--idle)",i:null}};
+const PROJ={
+ "virtual-office":{files:["src/office/map.ts","src/office/agents.ts","packages/core/redact.ts"],q:["phaser tilemap mobile touch","hermes outbound webhook hmac"],cmd:["bun test","wrangler dev"]},
+ "api-billing":{files:["module-billing/InvoiceManager.kt","migrations/sql/041-invoices.sql"],q:["exposed orm batch insert","micronaut retrofit timeout"],cmd:["./gradlew test","./gradlew ktlintCheck"]},
+ "landing-page":{files:["app/page.tsx","components/Hero.tsx"],q:["next 15 image priority","tailwind container queries"],cmd:["yarn build","yarn test"]},
+ "docs":{files:["README.md","docs/setup.md"],q:["mit license badge markdown"],cmd:["markdownlint ."]}};
+const SHIRTS=["#e07a4f","#c95b8a","#5b8bd6","#7a9e3f"];
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const boot=Date.now();let agents=[],feed=[],sel=null,logged=false,uid=0;
+const now=()=>Date.now();
+const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+":"+String(d.getSeconds()).padStart(2,"0")};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function bfs(sx,sy,tx,ty){
+  const key=(x,y)=>y*W+x,prev=new Map([[key(sx,sy),null]]),q=[[sx,sy]];
+  while(q.length){const [x,y]=q.shift();if(x===tx&&y===ty){const p=[];let k=key(x,y);while(k!==null){p.unshift([k%W,Math.floor(k/W)]);k=prev.get(k)}return p.slice(1)}
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=key(nx,ny);if(!prev.has(k)&&(walk(nx,ny)||(nx===tx&&ny===ty))){prev.set(k,key(x,y));q.push([nx,ny])}}}
+  return [];
+}
+function taken(spot,me){return agents.some(a=>a!==me&&a.goal&&a.goal[0]===spot[0]&&a.goal[1]===spot[1])}
+function freeSpot(list,me){const f=list.filter(s=>!taken(s,me));return f.length?rnd(f):rnd(list)}
+function go(a,spot){a.goal=spot;const tx=Math.round(a.x/T),ty=Math.round(a.y/T);a.path=bfs(tx,ty,spot[0],spot[1]);if(reduce&&a.path.length){const l=a.path[a.path.length-1];a.x=l[0]*T;a.y=l[1]*T;a.path=[]}}
+function log(a,status,det){
+  a.status=status;a.since=now();a.det=det;a.hist.unshift({t:now(),s:status,d:det});a.hist.length=Math.min(a.hist.length,6);
+  feed.unshift({t:now(),a,s:status,d:det});feed.length=Math.min(feed.length,30);
+  let spot=null;
+  if(["coding","cmd","error","tool","msg"].includes(status))spot=a.desk||freeSpot(SPOTS.coffee,a);
+  else if(status==="riset")spot=freeSpot(SPOTS.riset,a);
+  else if(status==="meeting")spot=freeSpot(SPOTS.meeting,a);
+  else if(status==="idle")spot=freeSpot(Math.random()<.6?SPOTS.sofa:SPOTS.coffee,a);
+  else if(status==="leave")spot=DOOR;
+  if(spot)go(a,spot);
+  a.next=now()+5000+Math.random()*7000;
+  render();
+}
+function deskFor(){const used=agents.map(a=>a.desk).filter(Boolean);return DESKS.slice(0,5).find(d=>!used.includes(d))}
+function addClaude(project){
+  const a={id:++uid,kind:"claude",name:"Claude",project,shirt:SHIRTS[(uid-1)%SHIRTS.length],x:DOOR[0]*T,y:DOOR[1]*T,path:[],hist:[],subs:0,idles:0};
+  a.desk=deskFor();agents.push(a);log(a,"arrive","Sesi baru dimulai di "+project);
+  setTimeout(()=>log(a,"coding","Edit "+rnd(PROJ[project].files)),1200);return a;
+}
+function addHermes(){
+  const a={id:++uid,kind:"hermes",name:"Hermes",project:"Telegram",shirt:"#3d6fb6",x:10*T,y:7*T,path:[],hist:[],desk:[10,7],idles:0};
+  agents.push(a);log(a,"msg","Pesan Telegram: “Ringkas email masuk hari ini”");return a;
+}
+function addSub(parent){
+  const types=[["Explore","Cari pola hook di repo"],["code-reviewer","Review perubahan redact.ts"],["web-fetch","Baca docs Hermes hooks"]];
+  const [type,task]=rnd(types);
+  const a={id:++uid,kind:"sub",name:"Asisten",project:type,parent,task,status:"arrive",since:Date.now(),shirt:"#1f8f8f",x:DOOR[0]*T,y:DOOR[1]*T,path:[],hist:[],steps:2+Math.floor(Math.random()*2)};
+  agents.push(a);parent.subs++;
+  log(parent,"meeting","Subagent "+type+": "+task);
+  log(a,"meeting","Ditugaskan oleh Claude · "+parent.project+": "+task);
+}
+function act(a){
+  const P=PROJ[a.project];
+  if(a.kind==="sub"){
+    if(a.steps--<=0){log(a,"leave","Tugas selesai, kembali");a.parent.subs--;log(a.parent,"coding","Lanjut: terapkan hasil "+a.project);return}
+    Math.random()<.6?log(a,"riset","WebFetch "+rnd(["docs hermes-agent hooks","phaser docs tilemap","repo search: settings.json"])):log(a,"meeting","Melapor ke Claude · "+a.parent.project);return;
+  }
+  if(a.status==="leave")return;
+  if(a.kind==="hermes"){
+    const r=Math.random();
+    if(r<.3)log(a,"msg","Pesan Telegram: “"+rnd(["Jadwal meeting besok jam berapa?","Cek status server","Buat draf balasan ke klien"])+"”");
+    else if(r<.7)log(a,"tool","Tool "+rnd(["gmail.search from:today","calendar.list besok","web.search status cloudflare"]));
+    else if(r<.85)log(a,"coding","Menulis balasan Telegram");
+    else log(a,"idle","agent:end, menunggu pesan");return;
+  }
+  if(a.subs>0){log(a,"meeting","Menunggu hasil subagent");return}
+  if(a.status==="idle"&&a.idles>=2&&agents.filter(x=>x.kind==="claude").length>2){log(a,"leave","Sesi berakhir (idle 30 menit)");return}
+  const r=Math.random();
+  if(r<.32){a.idles=0;log(a,"coding","Edit "+rnd(P.files))}
+  else if(r<.55){a.idles=0;log(a,"riset",(Math.random()<.5?"WebSearch “":"Read “")+rnd(P.q)+"”")}
+  else if(r<.7){a.idles=0;log(a,"cmd","Bash: "+rnd(P.cmd))}
+  else if(r<.78){a.idles=0;log(a,"error","Bash gagal: "+rnd(P.cmd)+" (3 test gagal)")}
+  else if(r<.88&&agents.filter(x=>x.kind==="sub").length<2){a.idles=0;addSub(a)}
+  else{a.idles++;log(a,"idle","Tidak ada event 5 menit")}
+}
+
+const cv=document.getElementById("cv"),g=cv.getContext("2d"),world=document.getElementById("world"),vp=document.getElementById("vp");
+const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+const books=Array.from({length:6*3},()=>rnd(["#c0392b","#2e86c1","#d4ac0d","#239b56","#884ea0","#ca6f1e","#5d6d7e"]));
+function tile(x,y,ch,t){
+  const px=x*T,py=y*T;
+  const rug=(x>=15&&x<=20&&y>=2&&y<=5)?"#5f8a73":(x>=16&&x<=20&&y>=7&&y<=9)?"#b0654f":null;
+  R(px,py,T,T,rug||((x+y)%2?"#c99d66":"#c49761"));
+  if(!rug){R(px,py+7,T,1,"#b0844f");R(px+((y%2)?4:11),py,1,7,"#b0844f");R(px+((y%2)?10:2),py+8,1,8,"#b0844f")}
+  else{R(px,py,T,1,"rgba(255,255,255,.08)")}
+  if(ch==="#"){R(px,py,T,T,y===0?"#4b5263":"#3a404e");R(px,py,T,3,"#5d6577");if(y===10)R(px,py,T,T,"#3a404e")}
+  if(ch==="W"){R(px,py,T,T,"#4b5263");R(px+2,py+3,12,10,"#9fd3e6");R(px+2,py+3,12,3,"#c9ecf5");R(px+7,py+3,2,10,"#4b5263")}
+  if(ch==="E"){R(px+1,py,14,T,"#7a4b2a");R(px+3,py+2,10,12,"#8d5a34");R(px+11,py+8,2,2,"#e8c46a")}
+  if(ch==="B"){const i=x-1;R(px,py,T,T,"#6b4429");R(px,py,T,2,"#7d5232");for(let s=0;s<3;s++){R(px+1,py+3+s*4,14,1,"#4e2f1b");for(let b=0;b<4;b++)R(px+1+b*3+(s%2),py+0+s*4+1,2,3,books[(i*3+s+b)%books.length])}}
+  if(ch==="K"){R(px,py+2,T,14,"#cfd5db");R(px,py+2,T,3,"#eef1f4");R(px+2,py+9,5,1,"#9aa3ab");R(px+9,py+9,5,1,"#9aa3ab")}
+  if(ch==="C"){R(px,py+2,T,14,"#cfd5db");R(px+3,py,10,12,"#2b2b2b");R(px+5,py+3,6,3,"#555");R(px+10,py+8,2,2,(Math.floor(t/600)%2)?"#ff4d4d":"#7a1f1f");R(px+5,py+9,4,3,"#f4f4f4")}
+  if(ch==="P"){R(px+4,py+10,8,6,"#a0522d");R(px+4,py+10,8,2,"#b8653a");R(px+3,py+2,10,8,"#3f8f4f");R(px+5,py,6,4,"#4fa95f");R(px+2,py+5,3,3,"#2f7a3f");R(px+11,py+4,3,3,"#2f7a3f")}
+  if(ch==="T"){R(px,py,T,T,"#9c6b45");if(y===3)R(px,py,T,2,"#b07b52");if(y===4)R(px,py+14,T,2,"#7a5134")}
+  if(ch==="S"){R(px,py+2,T,12,"#3f6e8c");R(px,py+2,T,4,"#2f5a75");R(px+1,py+7,14,5,"#4d86a8");if(x===17)R(px,py+2,2,12,"#2f5a75");if(x===19)R(px+14,py+2,2,12,"#2f5a75")}
+  if(ch==="d"){const left=MAP[y][x-1]!=="d";R(px,py+3,T,10,"#8a5a3b");R(px,py+3,T,2,"#a06d49");R(px,py+13,T,2,"#6d4529");
+    if(left){R(px+3,py-2,10,8,"#23262e");const occ=agents.find(a=>a.desk&&a.desk[0]===x&&a.desk[1]===y+1&&Math.abs(a.x-a.desk[0]*T)<2&&Math.abs(a.y-a.desk[1]*T)<2);
+      const on=occ&&["coding","cmd","error","tool","msg"].includes(occ.status);R(px+4,py-1,8,5,on?(occ.status==="error"?(Math.floor(t/300)%2?"#ff6b6b":"#7a1f1f"):"#6fd3a0"):"#3a3f4b");
+      if(on&&occ.status!=="error"){for(let k=0;k<3;k++)R(px+5,py+k*2-1+1,1+((Math.floor(t/200)+k)%5),1,"#1f5a3e")}
+      R(px+7,py+6,2,1,"#23262e")}else{R(px+3,py+5,9,3,"#d9d9d9");R(px+4,py+6,7,1,"#b5b5b5")}}
+}
+function bubble(px,py,icon,t){
+  if(!icon)return;const bx=px+9,by=py-8;R(bx,by,10,8,"#ffffff");R(bx,by+8,2,2,"#ffffff");R(bx,by,10,1,"#e9e9e9");
+  const ink="#17181c";
+  if(icon==="dots"){const f=Math.floor(t/300)%4;for(let k=0;k<3;k++)if(k<f)R(bx+2+k*2.5,by+4,2,2,ink)}
+  if(icon==="book"){R(bx+2,by+2,3,5,"#2e86c1");R(bx+5,by+2,3,5,"#3d97d4");R(bx+5,by+2,1,5,"#1d5f8c")}
+  if(icon==="term"){R(bx+2,by+2,1,1,ink);R(bx+3,by+3,1,1,ink);R(bx+2,by+4,1,1,ink);R(bx+5,by+5,3,1,(Math.floor(t/400)%2)?ink:"#fff")}
+  if(icon==="talk"){R(bx+2,by+2,6,3,"#1f8f8f");R(bx+3,by+5,1,1,"#1f8f8f")}
+  if(icon==="mail"){R(bx+2,by+2,7,5,"#d08a12");R(bx+3,by+3,1,1,"#fff");R(bx+4,by+4,3,1,"#fff");R(bx+7,by+3,1,1,"#fff")}
+  if(icon==="gear"){R(bx+3,by+2,4,5,"#4b5563");R(bx+2,by+3,6,3,"#4b5563");R(bx+4,by+4,2,1,"#fff")}
+  if(icon==="bang"){R(bx+4,by+1,2,4,"#d63c3c");R(bx+4,by+6,2,1,"#d63c3c")}
+  if(icon==="zz"){R(bx+2,by+2,3,1,"#8a8d94");R(bx+4,by+3,1,1,"#8a8d94");R(bx+3,by+4,1,1,"#8a8d94");R(bx+2,by+5,3,1,"#8a8d94");R(bx+6,by+4,2,1,"#b5b7bc");R(bx+7,by+5,1,1,"#b5b7bc")}
+}
+function person(a,t){
+  const px=Math.round(a.x),py=Math.round(a.y),moving=a.path.length>0,f=moving?Math.floor(t/150)%2:0;
+  const back=!moving&&a.goal&&(MAP[a.goal[1]-1]?.[a.goal[0]]==="d"||SPOTS.riset.concat(SPOTS.coffee).some(s=>s[0]===a.goal[0]&&s[1]===a.goal[1]));
+  const sub=a.kind==="sub",o=sub?2:0,skin="#f1c7a0",hair=a.kind==="hermes"?"#2a1f1a":sub?"#5a3e2b":"#3b2a20";
+  if(sel===a){R(px+2,py+13,12,3,"#e4572e")}
+  R(px+4,py+14,8,2,"rgba(0,0,0,.25)");
+  R(px+5+o/2,py+11+(f?1:0),2,3-(f?1:0),"#2d2f3a");R(px+9-o/2,py+11+(f?0:1),2,3-(f?0:1),"#2d2f3a");
+  R(px+4+o/2,py+7+o/2,8-o,5-o/2,a.shirt);R(px+4+o/2,py+7+o/2,8-o,1,"rgba(255,255,255,.2)");
+  R(px+3+o/2,py+8+o/2,1,3,skin);R(px+12-o/2,py+8+o/2,1,3,skin);
+  R(px+5+o/2,py+1+o,6-o,6-o/2,skin);
+  if(back){R(px+5+o/2,py+1+o,6-o,5-o/2,hair)}else{R(px+5+o/2,py+1+o,6-o,2,hair);R(px+6+o/2,py+4+o,1,1,"#222");R(px+9-o/2,py+4+o,1,1,"#222")}
+  if(a.kind==="hermes"){R(px+4,py,8,2,"#d4b25a");R(px+2,py,2,1,"#fff");R(px+1,py+1,3,1,"#fff");R(px+12,py,2,1,"#fff");R(px+12,py+1,3,1,"#fff")}
+  if(sub){R(px+11,py+8,3,4,"#e9e2d0");R(px+11,py+8,3,1,"#8a8d94")}
+  if(!moving)bubble(px,py,ST[a.status]?.i,t);
+}
+let last=performance.now();
+function frame(t){
+  const dt=Math.min(.05,(t-last)/1000);last=t;
+  for(const a of agents){if(a.path.length){const [tx,ty]=a.path[0],gx=tx*T,gy=ty*T,dx=gx-a.x,dy=gy-a.y,d=Math.hypot(dx,dy),sp=48*dt;
+      if(d<=sp){a.x=gx;a.y=gy;a.path.shift()}else{a.x+=dx/d*sp;a.y+=dy/d*sp}}}
+  for(const a of [...agents])if(a.status==="leave"&&!a.path.length&&Math.round(a.x/T)===DOOR[0]&&Math.round(a.y/T)===DOOR[1]&&now()-a.since>800){agents=agents.filter(x=>x!==a);if(sel===a)sel=null;render()}
+  const wall=Date.now();
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)tile(x,y,MAP[y][x],wall);
+  [...agents].sort((p,q)=>p.y-q.y).forEach(a=>person(a,wall));
+  tags();requestAnimationFrame(frame);
+}
+const tagEls=new Map();
+function tags(){
+  for(const [id,el] of tagEls)if(!agents.some(a=>a.id===id)){el.remove();tagEls.delete(id)}
+  for(const a of agents){let el=tagEls.get(a.id);if(!el){el=document.createElement("span");world.appendChild(el);tagEls.set(a.id,el)}
+    el.className="tag"+(a.kind==="sub"?" sub":"")+(sel===a?" sel":"");
+    const label=a.kind==="sub"?"Asisten · "+a.project:a.kind==="hermes"?"Hermes":a.project;
+    if(el.textContent!==label)el.textContent=label;
+    el.style.left=((a.x+8)/384*100)+"%";el.style.top=((a.y+15)/176*100)+"%"}
+}
+function since(t){const s=Math.round((now()-t)/1000);return s<60?s+" dtk":Math.round(s/60)+" mnt"}
+function name(a){return a.kind==="sub"?"Asisten · "+a.project:a.kind==="hermes"?"Hermes":"Claude · "+a.project}
+function render(){
+  const list=agents.filter(a=>a.status!=="leave");
+  document.getElementById("count").textContent=list.length+" agent di kantor";
+  document.getElementById("roster").innerHTML=list.map(a=>`<button class="row" data-id="${a.id}" aria-current="${sel===a}"><span class="dot" style="background:${a.shirt}"></span><span class="who">${esc(name(a))}<small>${a.kind==="hermes"?"Telegram":a.kind==="sub"?"subagent":"Claude Code"} · sejak ${since(a.since)}</small></span><span class="st" style="background:${ST[a.status].c}">${ST[a.status].t}</span></button>`).join("");
+  const d=document.getElementById("detail");
+  if(!sel){d.innerHTML=`<h2>Detail</h2><p style="color:var(--soft);margin:0">Ketuk karakter di kantor atau nama di daftar untuk melihat apa yang sedang dikerjakan.</p>`}
+  else{
+    const a=sel,s=ST[a.status];
+    let h=`<h2>${esc(name(a))}</h2><p><span class="st" style="background:${s.c}">${s.t}</span> <span style="color:var(--soft);font-size:15px">sejak ${since(a.since)}</span></p>`;
+    if(!logged){h+=`<div class="lock"><span>Detail tugas disembunyikan untuk publik.</span><button class="btn" id="dl">Masuk untuk lihat</button></div>`}
+    else{
+      h+=`<dl class="kv"><dt>Sekarang</dt><dd><code>${esc(a.det)}</code></dd><dt>Sumber</dt><dd>${a.kind==="hermes"?"Hermes Agent · webhook":a.kind==="sub"?"Subagent dari Claude · "+esc(a.parent.project):"Claude Code · hooks"}</dd>${a.kind==="sub"?`<dt>Tugas</dt><dd>${esc(a.task)}</dd>`:""}${a.kind==="claude"?`<dt>Subagent</dt><dd>${a.subs} aktif</dd>`:""}</dl>
+      <ul class="hist">${a.hist.map(e=>`<li><time>${hhmm(e.t)}</time>${esc(e.d)}</li>`).join("")}</ul>`}
+    d.innerHTML=h;const b=document.getElementById("dl");if(b)b.onclick=openLogin;
+  }
+  document.getElementById("feed").innerHTML=feed.slice(0,14).map(e=>`<li><time>${hhmm(e.t)}</time><span><b>${esc(name(e.a))}</b> ${logged?"— "+esc(e.d):esc(ST[e.s].t.toLowerCase())}</span></li>`).join("");
+}
+document.getElementById("roster").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;select(agents.find(a=>a.id===+b.dataset.id))});
+function select(a){sel=a||null;render();if(a){const r=world.getBoundingClientRect(),x=(a.x+8)/384*r.width;vp.scrollTo({left:x-vp.clientWidth/2,behavior:reduce?"auto":"smooth"})}}
+cv.addEventListener("click",e=>{const r=cv.getBoundingClientRect(),lx=(e.clientX-r.left)/r.width*384,ly=(e.clientY-r.top)/r.height*176;
+  let best=null,bd=14;for(const a of agents){const d=Math.hypot(a.x+8-lx,a.y+8-ly);if(d<bd){bd=d;best=a}}select(best)});
+const ov=document.getElementById("ov"),mPub=document.getElementById("mPub"),mLog=document.getElementById("mLog");
+function setMode(l){logged=l;mPub.setAttribute("aria-pressed",!l);mLog.setAttribute("aria-pressed",l);mLog.textContent=l?"Rizz (keluar)":"Masuk";render()}
+function openLogin(){ov.hidden=false;document.getElementById("p").focus()}
+mPub.onclick=()=>setMode(false);
+mLog.onclick=()=>logged?setMode(false):openLogin();
+document.getElementById("lc").onclick=()=>{ov.hidden=true};
+document.getElementById("lf").addEventListener("submit",e=>{e.preventDefault();ov.hidden=true;setMode(true)});
+ov.addEventListener("click",e=>{if(e.target===ov)ov.hidden=true});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")ov.hidden=true});
+
+const nextProject=()=>{const used=agents.filter(a=>a.kind==="claude").map(a=>a.project);return Object.keys(PROJ).find(k=>!used.includes(k))};
+addClaude(nextProject());addHermes();
+setTimeout(()=>addClaude(nextProject()),900);
+setTimeout(()=>addClaude(nextProject()),1800);
+setTimeout(()=>{const a=agents.find(x=>x.project==="virtual-office");if(a)addSub(a)},6000);
+setInterval(()=>{
+  const t=now();for(const a of [...agents])if(a.next&&t>a.next)act(a);
+  if(t-boot>8000&&agents.filter(a=>a.kind==="claude"&&a.status!=="leave").length<3&&Math.random()<.15){const p=nextProject();if(p)addClaude(p)}
+},1000);
+setInterval(render,5000);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
