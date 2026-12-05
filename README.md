@@ -27,7 +27,7 @@ These steps use the repository checkout. Package names below are what the packag
    npx wrangler deploy -c apps/cloudflare/wrangler.jsonc
    ```
 
-2. **Create a token.** The script prints the token (shown once) and its SHA-256 hash. The hub stores only the hash, in the `NGANTOR_TOKEN_HASHES` secret.
+2. **Create a token.** The script prints the token (shown once) and its SHA-256 hash. The hub stores only the hash, in the `NGANTOR_TOKEN_HASHES` secret. The script runs on [Bun](https://bun.sh), so install Bun first.
 
    ```sh
    npm run token -w apps/cloudflare
