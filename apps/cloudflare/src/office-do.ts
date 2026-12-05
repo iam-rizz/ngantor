@@ -2,7 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import {
   applyEvent,
   type Change,
+  clearLoginFailures,
   emptyOffice,
+  type LoginFailures,
+  loginLocked,
   type NgantorEvent,
   nextDeadline,
   type OfficeState,
@@ -10,17 +13,20 @@ import {
   publicMessages,
   publicSnapshot,
   RateLimiter,
+  recordLoginFailure,
   type ServerMessage,
   tick,
 } from "@ngantor/core";
 
 const STATE_KEY = "state";
+const LOGIN_FAILURES_KEY = "login-failures";
 const EVENTS_PER_SECOND = 20;
 const PUBLIC_TAG = "public";
 const WS_CLOSE_GOING_AWAY = 1001;
 
 export class Office extends DurableObject<Env> {
   private state: OfficeState = emptyOffice();
+  private loginFailures: LoginFailures = Object.create(null);
   private readonly limiter = new RateLimiter({
     perSecond: EVENTS_PER_SECOND,
     now: () => Date.now(),
@@ -30,6 +36,9 @@ export class Office extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<OfficeState>(STATE_KEY)) ?? emptyOffice();
+      const stored = await ctx.storage.get<LoginFailures>(LOGIN_FAILURES_KEY);
+      // Rebuilt on a null-prototype object: the stored copy is plain and IP keys are attacker-influenced.
+      this.loginFailures = Object.assign(Object.create(null), stored ?? {});
     });
   }
 
@@ -76,6 +85,24 @@ export class Office extends DurableObject<Env> {
     if (changes.length > 0) await this.commit(state, changes);
     await this.reschedule();
     return "ok";
+  }
+
+  async checkLogin(ip: string): Promise<ReturnType<typeof loginLocked>> {
+    return loginLocked(this.loginFailures, ip, Date.now());
+  }
+
+  async loginFailed(ip: string): Promise<void> {
+    await this.saveLoginFailures(recordLoginFailure(this.loginFailures, ip, Date.now()));
+  }
+
+  async loginSucceeded(ip: string): Promise<void> {
+    if (!Object.hasOwn(this.loginFailures, ip)) return;
+    await this.saveLoginFailures(clearLoginFailures(this.loginFailures, ip));
+  }
+
+  private async saveLoginFailures(next: LoginFailures): Promise<void> {
+    await this.ctx.storage.put(LOGIN_FAILURES_KEY, next);
+    this.loginFailures = next;
   }
 
   async alarm(): Promise<void> {
