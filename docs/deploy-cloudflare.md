@@ -56,10 +56,10 @@ Login is optional. Without it the public office works and nobody sees `detail`. 
 | `NGANTOR_ADMIN_PASSWORD_HASH` | `pbkdf2-sha256$<iterations>$<salt>$<hash>` |
 | `NGANTOR_SESSION_SECRET` | random string, at least 32 characters |
 
-Generate them with the script (needs Bun). The password comes from stdin and must be at least 12 characters:
+Generate them with the script (needs Bun). The password comes from stdin and must be 12 to 256 characters; the user name 1 to 256. Replace `YOUR_NAME` with your user name:
 
 ```sh
-read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user <name>
+read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user YOUR_NAME
 ```
 
 The script prints three `wrangler secret put` commands with the values. Run each one and paste the value:
@@ -80,7 +80,7 @@ Run the script again with the new password and set `NGANTOR_ADMIN_PASSWORD_HASH`
 
 ### Signing out everywhere
 
-Change `NGANTOR_SESSION_SECRET` to a new random value (`secret put`). Every existing cookie stops verifying, and all viewers drop back to the public view and have to sign in again.
+Change `NGANTOR_SESSION_SECRET` to a new random value (`secret put`). Every existing cookie stops verifying, and all viewers drop back to the public view and have to sign in again. This relies on `secret put` deploying a new version, which restarts the Durable Object and drops its open sockets: an already-open detail socket is only re-checked against its expiry, not against the secret.
 
 ### PBKDF2 iterations
 
@@ -100,7 +100,7 @@ On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`)
 
 ```sh
 npm run build -w adapters/claude-code
-node adapters/claude-code/dist/cli.mjs install --url https://<your-hub>.workers.dev --token ngt_live_...
+node adapters/claude-code/dist/cli.mjs install --url https://YOUR_HUB.workers.dev --token ngt_live_...
 ```
 
 Once `@ngantor/claude-code` is published, use `npx @ngantor/claude-code install ...` instead. Restart running Claude Code sessions afterwards.

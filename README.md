@@ -37,7 +37,7 @@ These steps use the repository checkout. Package names below are what the packag
 3. **Install the Claude Code hook:**
 
    ```sh
-   npx @ngantor/claude-code install --url https://<your-hub>.workers.dev --token ngt_live_...
+   npx @ngantor/claude-code install --url https://YOUR_HUB.workers.dev --token ngt_live_...
    ```
 
    Until the package is published, build it (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
@@ -46,16 +46,16 @@ These steps use the repository checkout. Package names below are what the packag
 
    To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.
 
-4. **Set up login** (optional, needed to see detail). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. It also runs on Bun.
+4. **Set up login** (optional, needed to see detail). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. The script needs [Bun](https://bun.sh), like the token script.
 
    ```sh
-   read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user <name>
+   read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user YOUR_NAME
    npx wrangler secret put NGANTOR_ADMIN_USER -c apps/cloudflare/wrangler.jsonc
    npx wrangler secret put NGANTOR_ADMIN_PASSWORD_HASH -c apps/cloudflare/wrangler.jsonc
    npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
    ```
 
-   Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
+   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
@@ -73,13 +73,23 @@ Open the hub URL, start a Claude Code session, and the agent walks in. The hook 
 
 ## Editing the office map
 
-The office is drawn from a Tiled map at `packages/web/public/map/office.json` with `tileset.png`. Open it in [Tiled](https://www.mapeditor.org/), edit, and regenerate both files with:
+The office is drawn from a Tiled map at `packages/web/public/map/office.json` with its tileset image `packages/web/public/map/tileset.png`. To change the layout, open `office.json` in [Tiled](https://www.mapeditor.org/), edit it, and save it as JSON in the same place. The web client loads it as is; there is no build step for the map. The page checks it when it loads and shows "Peta kantor gagal dimuat." if something is off. Keep to these rules:
+
+- Orthogonal map with 16×16 px tiles, at most 256 tiles wide and high.
+- Exactly one tileset, embedded in the map (not a separate `.tsx` file), named `office`, using `tileset.png`. A tile with the custom bool property `blocked` set to true is a wall or furniture; tiles without properties are walkable.
+- A tile layer named `floor`, stored as CSV or an array (not base64).
+- An object layer named `spots` with point objects. Set each object's class (Type in older Tiled versions) to:
+  - `desk`, with an int property `index` from 0 to 7. All 8 desks are required;
+  - `door`, exactly one;
+  - `shelf`, `meeting`, `sofa` and `coffee`, at least one each.
+
+  Desks and the door must not sit on a blocked tile. Characters walk along paths found on the tile grid.
+
+Do **not** run `npm run export-map` after editing in Tiled. That script regenerates the _default_ office from the built-in art (`packages/web/scripts/default-office.ts` and `packages/web/src/art.ts`) and overwrites both `office.json` and `tileset.png`, so it throws your edits away. Use it only when you want the default map back, or after changing the built-in art:
 
 ```sh
-npm run export-map -w packages/web
+npm run export-map -w packages/web   # overwrites office.json and tileset.png with the default office
 ```
-
-Tiles without properties are walkable. Characters walk along paths found on the tile grid.
 
 ## Made with Ngantor
 
