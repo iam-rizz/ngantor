@@ -97,6 +97,27 @@ describe("parseEvent", () => {
     expect(parseEvent({ ...base(), agentId }, now)).toEqual({ ok: false, error: "invalid" });
   });
 
+  it("rejects an invalid parentId instead of turning the child into a desk agent", () => {
+    expect(parseEvent({ ...base(), parentId: "p".repeat(129) }, now)).toEqual({
+      ok: false,
+      error: "invalid",
+    });
+    expect(parseEvent({ ...base(), parentId: "cc:\u001b[31m" }, now)).toEqual({
+      ok: false,
+      error: "invalid",
+    });
+    expect(parseEvent({ ...base(), parentId: 42 }, now)).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it("treats a missing or empty parentId as none", () => {
+    const { parentId: _p, ...noParent } = base();
+    expect(parseEvent(noParent, now).ok && true).toBe(true);
+    const r = parseEvent({ ...base(), parentId: "" }, now);
+    expect(r.ok && r.event.parentId).toBe(null);
+    const ok = parseEvent({ ...base(), parentId: "p".repeat(128) }, now);
+    expect(ok.ok && ok.event.parentId).toBe("p".repeat(128));
+  });
+
   it("accepts an agentId of exactly 128 chars", () => {
     expect(parseEvent({ ...base(), agentId: "a".repeat(128) }, now).ok).toBe(true);
   });

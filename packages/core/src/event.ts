@@ -87,7 +87,10 @@ export function parseEvent(input: unknown, now: Date): ParseResult {
 
   const warnings: string[] = [];
   const source: Source = oneOf(SOURCES, input.source) ? input.source : "generic";
-  const parentId = nonEmpty(input.parentId) ? input.parentId : null;
+  // A bad parentId is rejected rather than dropped: dropping it would seat an assistant at a desk.
+  const hasParent = input.parentId !== undefined && input.parentId !== null && input.parentId !== "";
+  if (hasParent && !validAgentId(input.parentId)) return invalid;
+  const parentId = hasParent ? (input.parentId as string) : null;
 
   let kind: Kind;
   let activity: Activity | undefined;
