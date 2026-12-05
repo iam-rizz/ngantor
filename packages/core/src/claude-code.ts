@@ -22,7 +22,8 @@ const isRecord = (x: unknown): x is Payload =>
 const str = (x: unknown): string | undefined =>
   typeof x === "string" && x.length > 0 ? x : undefined;
 const cut = (s: string, max: number) => Array.from(s).slice(0, max).join("");
-const safe = (s: string, max: number) => cut(maskSecrets(s), max);
+// Cut before masking so the 1 s hook budget cannot be eaten by a huge command, then cut again to the final cap.
+const safe = (s: string, max: number) => cut(maskSecrets(cut(s, max * 2)), max);
 
 const segments = (p: string) =>
   p
@@ -34,10 +35,12 @@ const baseName = (p: string) => segments(p).pop();
 function relativeTo(cwd: string | undefined, path: string): string {
   const p = path.replace(/\\/g, "/");
   const isAbsolute = p.startsWith("/") || /^[A-Za-z]:\//.test(p);
-  if (!isAbsolute) return p.split("/").includes("..") ? (baseName(p) ?? p) : p;
   const root = cwd?.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (root && p.startsWith(`${root}/`)) return p.slice(root.length + 1);
-  return baseName(p) ?? p;
+  let rel = p;
+  if (isAbsolute) {
+    rel = root && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : (baseName(p) ?? p);
+  }
+  return rel.split("/").includes("..") ? (baseName(rel) ?? rel) : rel;
 }
 
 function targetOf(tool: string, input: Payload, cwd: string | undefined): string | undefined {

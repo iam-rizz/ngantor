@@ -168,6 +168,22 @@ describe("detail levels", () => {
     expect((await must(p)).detail).toEqual({ tool: "Read", target: "passwd" });
   });
 
+  it("absolute path inside cwd with .. keeps only the file name", async () => {
+    const p = {
+      ...fx("PreToolUse-read"),
+      cwd: "/proj",
+      tool_input: { file_path: "/proj/../../etc/passwd" },
+    };
+    expect((await must(p)).detail).toEqual({ tool: "Read", target: "passwd" });
+  });
+
+  it("adversarial long command stays fast", async () => {
+    const p = { ...fx("PreToolUse-bash"), tool_input: { command: "--token".repeat(3000) } };
+    const t0 = performance.now();
+    await must(p, "full");
+    expect(performance.now() - t0).toBeLessThan(100);
+  });
+
   it("masks credentials in urls", async () => {
     const f = {
       ...fx("PreToolUse-read"),

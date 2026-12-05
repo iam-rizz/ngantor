@@ -55,7 +55,34 @@ describe("maskSecrets", () => {
   });
 
   it("leaves plain text unchanged", () => {
-    const s = "ls -la src/index.ts && echo hello sk-short key=1";
+    const s = "ls -la src/index.ts && echo hello sk-short monkey business, the key point";
     expect(maskSecrets(s)).toBe(s);
   });
+
+  it.each([
+    ["abc", "KEY=abc"],
+    ["abc", "Key=abc"],
+    ["1", "echo x key=1"],
+    ["foo", "mytool --key foo"],
+    ["hunter2", "password: hunter2"],
+    ["xval", "secret: xval"],
+    ["tokval", "token: tokval"],
+    ["abc", "X-Api-Key: abc"],
+    ["def", "Authorization: Bearer abc,def"],
+    ["def", '{"Authorization": "Bearer abc,def"}'],
+  ])("whole-name key and colon forms mask %s in %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
+  it.each([["--token"], ["a-token"], ["x-"], ["KEY="], ["Authorization: "], ["https://"], ["sk-"]])(
+    "handles 20 KB adversarial input under 50 ms (%s)",
+    (unit) => {
+      const input = unit.repeat(Math.ceil(20_000 / unit.length));
+      const t0 = performance.now();
+      maskSecrets(input);
+      expect(performance.now() - t0).toBeLessThan(50);
+    },
+  );
 });

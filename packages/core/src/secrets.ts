@@ -1,29 +1,54 @@
 const MASK = "***";
 
-// Names that signal a credential; a bare "key" is too common to mask on its own.
-const SECRET_NAME = String.raw`[\w-]*(?:token|secret|passw(?:or)?d|[_-]key|apikey)[\w-]*`;
+// Names are matched once as a plain [\w-]+ run and judged in a callback. A keyword inside a
+// leading [\w-]* would backtrack cubically on adversarial input.
+const NAME_START = String.raw`(?<![\w-])`;
+const VALUE = String.raw`"[^"]*"|'[^']*'|[^\s&"']+`;
+
+const hasSecretWord = (name: string): boolean => {
+  const n = name.toLowerCase().replace(/^-+/, "");
+  return (
+    /token|secret|passw(?:or)?d|apikey|(?:access|private|auth)key/.test(n) ||
+    n.split(/[_-]/).includes("key")
+  );
+};
+
+// Only the name and separator are consumed per match, so a non-secret name (like "https:") does not
+// swallow a secret that follows inside its value.
+function maskAssignments(s: string): string {
+  const head = new RegExp(String.raw`${NAME_START}([\w-]+)[ \t]*([=:])[ \t]*`, "g");
+  const value = new RegExp(VALUE, "y");
+  let out = "";
+  let last = 0;
+  for (let m = head.exec(s); m !== null; m = head.exec(s)) {
+    const name = m[1] as string;
+    if (!hasSecretWord(name)) continue;
+    value.lastIndex = head.lastIndex;
+    const v = value.exec(s);
+    if (!v) continue;
+    out += `${s.slice(last, m.index)}${name}${m[2] === "=" ? "=" : ": "}${MASK}`;
+    last = head.lastIndex = value.lastIndex;
+  }
+  return out + s.slice(last);
+}
 
 const PATTERNS: Array<[RegExp, string]> = [
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@"']+@/gi, `$1${MASK}@`],
-  [
-    /(["']?authorization["']?[ \t]*[:=][ \t]*["']?)(?:(?:bearer|token|basic)\s+)?[^\s"',}]+/gi,
-    `$1${MASK}`,
-  ],
-  [/(\bx-[\w-]*(?:key|token|secret)[\w-]*[ \t]*:[ \t]*)[^\s"']+/gi, `$1${MASK}`],
-  [new RegExp(String.raw`(--${SECRET_NAME}[ \t]+)(?!-)[^\s"']+`, "gi"), `$1${MASK}`],
-  [
-    new RegExp(String.raw`\b(${SECRET_NAME})[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^\s&"']+)`, "gi"),
-    `$1=${MASK}`,
-  ],
-  [/\bsk-[A-Za-z0-9_-]{10,}/g, MASK],
-  [/\bgh[pousr]_[A-Za-z0-9]{10,}/g, MASK],
-  [/\bgithub_pat_[A-Za-z0-9_]{10,}/g, MASK],
-  [/\bxox[abprs]-[A-Za-z0-9-]{8,}/g, MASK],
-  [/\bAKIA[0-9A-Z]{16}\b/g, MASK],
+  [/(?<![\w+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/@"']+@/gi, `$1${MASK}@`],
+  [/(["']?authorization["']?[ \t]*[:=][ \t]*["']?)[^"'\r\n]+/gi, `$1${MASK}`],
 ];
 
 export function maskSecrets(s: string): string {
   let out = s;
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
-  return out;
+  out = out.replace(
+    new RegExp(String.raw`${NAME_START}(--[\w-]+)([ \t]+)(?!-)[^\s"']+`, "g"),
+    (m, name: string, sp: string) => (hasSecretWord(name) ? `${name}${sp}${MASK}` : m),
+  );
+  out = maskAssignments(out);
+  return out
+    .replace(/\bsk-[A-Za-z0-9_-]{10,}/g, MASK)
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{10,}/g, MASK)
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{10,}/g, MASK)
+    .replace(/\bxox[abprs]-[A-Za-z0-9-]{8,}/g, MASK)
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, MASK);
 }
