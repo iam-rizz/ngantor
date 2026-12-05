@@ -1,5 +1,7 @@
 import "./style.css";
+import { login, logout } from "./auth";
 import { connect, defaultWsUrl } from "./client";
+import { openLoginModal, renderAuthControl } from "./login";
 import { renderPanel } from "./panel";
 import { stageHeight, startOffice } from "./scene";
 import { Store } from "./store";
@@ -17,6 +19,7 @@ const panel = byId("panel");
 const banner = byId("banner");
 const live = byId("live");
 const count = byId("count");
+const auth = byId("auth");
 
 const store = new Store();
 let selected: string | null = null;
@@ -29,7 +32,13 @@ new ResizeObserver(fitStage).observe(stage);
 
 const render = () => {
   if (selected !== null && !store.agents.has(selected)) selected = null;
-  renderPanel(panel, [...store.agents.values()], selected);
+  renderPanel(panel, {
+    agents: [...store.agents.values()],
+    selected,
+    mode: store.mode,
+    feed: store.feed,
+  });
+  renderAuthControl(auth, { mode: store.mode, user: store.user });
   count.textContent = `${store.agents.size} agent di kantor`;
 };
 
@@ -41,15 +50,33 @@ const select = (id: string | null) => {
 
 const office = startOffice({ parent: stage, tags: byId("tags"), store, onSelect: select });
 
+// Dropping stale state first avoids flashing the old detail (or the old view) until the new snapshot lands.
+const switchSession = () => {
+  store.reset();
+  client.reconnect();
+};
+
+const onAction = async (e: Event) => {
+  const target = e.target as Element;
+  const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
+  if (action === "login") {
+    openLoginModal(document, { login, onSuccess: switchSession });
+  } else if (action === "logout") {
+    await logout();
+    switchSession();
+  }
+};
 panel.addEventListener("click", (e) => {
   const row = (e.target as Element).closest<HTMLElement>("button.row");
   if (row?.dataset.id) select(row.dataset.id);
+  else void onAction(e);
 });
+auth.addEventListener("click", (e) => void onAction(e));
 
 store.subscribe(render);
 render();
 
-connect({
+const client = connect({
   url: defaultWsUrl(location),
   store,
   onSessionExpired: () => store.reset(),

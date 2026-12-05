@@ -1,6 +1,7 @@
-import type { PublicAgent } from "@ngantor/core";
+import type { DetailAgent, PublicAgent } from "@ngantor/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { EMPTY_TEXT, REPO_URL, renderPanel, STATUS_LABEL } from "../src/panel";
+import { EMPTY_TEXT, type PanelView, REPO_URL, renderPanel, STATUS_LABEL } from "../src/panel";
+import type { FeedItem } from "../src/store";
 import css from "../src/style.css?raw";
 
 const agent = (over: Partial<PublicAgent> = {}): PublicAgent => ({
@@ -12,6 +13,29 @@ const agent = (over: Partial<PublicAgent> = {}): PublicAgent => ({
   spot: "desk",
   desk: 0,
   since: "2026-12-05T00:00:00.000Z",
+  ...over,
+});
+
+const detailAgent = (over: Partial<DetailAgent> = {}): DetailAgent => ({
+  ...agent(),
+  source: "claude-code",
+  detail: { tool: "Bash", target: "npm test" },
+  ...over,
+});
+
+const feedItem = (over: Partial<FeedItem> = {}): FeedItem => ({
+  at: "2026-12-05T01:02:00.000Z",
+  agentId: "a",
+  name: "Claude",
+  text: "Edit src/a.ts",
+  ...over,
+});
+
+const view = (over: Partial<PanelView> = {}): PanelView => ({
+  agents: [],
+  selected: null,
+  mode: "public",
+  feed: [],
   ...over,
 });
 
@@ -42,7 +66,10 @@ describe("renderPanel", () => {
   });
 
   it("panel shows Indonesian status label", () => {
-    renderPanel(root, [agent({ status: "research", spot: "shelf" })], null);
+    renderPanel(
+      root,
+      view({ agents: [agent({ status: "research", spot: "shelf" })], selected: null }),
+    );
     const row = rows()[0];
     expect(row.textContent).toContain("Claude");
     expect(row.textContent).toContain("ngantor");
@@ -50,7 +77,7 @@ describe("renderPanel", () => {
   });
 
   it("waiting agent shows text badge, not color only", () => {
-    renderPanel(root, [agent({ status: "waiting" })], null);
+    renderPanel(root, view({ agents: [agent({ status: "waiting" })], selected: null }));
     const badge = rows()[0].querySelector(".st");
     expect(badge?.textContent).toBe("Menunggu kamu");
     expect(badge?.classList.contains("st-waiting")).toBe(true);
@@ -58,14 +85,14 @@ describe("renderPanel", () => {
   });
 
   it("items are at least 44px tall", () => {
-    renderPanel(root, [agent()], null);
+    renderPanel(root, view({ agents: [agent()], selected: null }));
     expect(rows()[0].classList.contains("row")).toBe(true);
     const rule = css.match(/(^|\})\s*\.row\s*\{([^}]*)\}/);
     expect(rule?.[2]).toMatch(/min-height:\s*44px/);
   });
 
   it("badge links to repo", () => {
-    renderPanel(root, [], null);
+    renderPanel(root, view({ agents: [], selected: null }));
     const a = root.querySelector<HTMLAnchorElement>("a.badge");
     expect(a?.textContent).toBe("Made with Ngantor");
     expect(a?.getAttribute("href")).toBe(REPO_URL);
@@ -73,14 +100,14 @@ describe("renderPanel", () => {
   });
 
   it("shows the empty state when no agent is in the office", () => {
-    renderPanel(root, [], null);
+    renderPanel(root, view({ agents: [], selected: null }));
     expect(rows()).toHaveLength(0);
     expect(root.textContent).toContain(EMPTY_TEXT);
     expect(EMPTY_TEXT).toBe("Kantor sepi. Belum ada agent yang bekerja.");
   });
 
   it("renders the legend", () => {
-    renderPanel(root, [], null);
+    renderPanel(root, view({ agents: [], selected: null }));
     const legend = [...root.querySelectorAll("h2")].find((h) => h.textContent === "Arti gerakan");
     expect(legend).toBeDefined();
     expect(root.querySelectorAll(".legend li").length).toBeGreaterThanOrEqual(8);
@@ -89,19 +116,27 @@ describe("renderPanel", () => {
   it("marks the selected agent and lists subagents after their parent", () => {
     renderPanel(
       root,
-      [
-        agent({ id: "s", parentId: "p", name: "Asisten", desk: null, spot: "meeting" }),
-        agent({ id: "q", desk: 1 }),
-        agent({ id: "p", desk: 0, status: "meeting", spot: "meeting" }),
-      ],
-      "s",
+      view({
+        agents: [
+          agent({ id: "s", parentId: "p", name: "Asisten", desk: null, spot: "meeting" }),
+          agent({ id: "q", desk: 1 }),
+          agent({ id: "p", desk: 0, status: "meeting", spot: "meeting" }),
+        ],
+        selected: "s",
+      }),
     );
     expect(rows().map((r) => r.dataset.id)).toEqual(["p", "s", "q"]);
     expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual(["false", "true", "false"]);
   });
 
   it("escapes agent names and projects", () => {
-    renderPanel(root, [agent({ name: "<img src=x onerror=alert(1)>", project: "<b>x</b>" })], null);
+    renderPanel(
+      root,
+      view({
+        agents: [agent({ name: "<img src=x onerror=alert(1)>", project: "<b>x</b>" })],
+        selected: null,
+      }),
+    );
     expect(root.querySelector("img")).toBeNull();
     expect(root.querySelector(".row b")).toBeNull();
     expect(rows()[0].textContent).toContain("<img src=x onerror=alert(1)>");
@@ -109,16 +144,123 @@ describe("renderPanel", () => {
 
   it("panel output never contains a detail section", () => {
     const leaky = { ...agent(), detail: { tool: "Bash", command: "SECRET-MARKER" } };
-    renderPanel(root, [leaky as PublicAgent], "a");
+    renderPanel(root, view({ agents: [leaky as PublicAgent], selected: "a" }));
     expect(root.innerHTML).not.toContain("SECRET-MARKER");
-    expect(root.querySelector(".detail, [data-detail]")).toBeNull();
-    expect(root.textContent).not.toMatch(/Detail/);
+    expect(root.querySelector(".kv, .hist")).toBeNull();
   });
 
   it("keeps focus on the same agent across re-renders", () => {
-    renderPanel(root, [agent({ id: "a" }), agent({ id: "b", desk: 1 })], null);
+    renderPanel(
+      root,
+      view({ agents: [agent({ id: "a" }), agent({ id: "b", desk: 1 })], selected: null }),
+    );
     rows()[1].focus();
-    renderPanel(root, [agent({ id: "a" }), agent({ id: "b", desk: 1, status: "error" })], null);
+    renderPanel(
+      root,
+      view({
+        agents: [agent({ id: "a" }), agent({ id: "b", desk: 1, status: "error" })],
+        selected: null,
+      }),
+    );
     expect(document.activeElement).toBe(rows()[1]);
+  });
+
+  it("shows the locked card in public mode", () => {
+    renderPanel(root, view({ agents: [agent()], selected: "a" }));
+    const card = root.querySelector(".detail");
+    expect(card?.querySelector(".lock")?.textContent).toContain(
+      "Detail tugas disembunyikan untuk publik.",
+    );
+    const btn = card?.querySelector<HTMLButtonElement>(".lock button");
+    expect(btn?.textContent).toBe("Masuk untuk lihat");
+    expect(btn?.dataset.action).toBe("login");
+    expect(card?.querySelector(".kv")).toBeNull();
+  });
+
+  it("shows the hint when nothing is selected", () => {
+    renderPanel(root, view({ agents: [agent()] }));
+    const card = root.querySelector(".detail");
+    expect(card?.querySelector("h2")?.textContent).toBe("Detail");
+    expect(card?.textContent).toContain(
+      "Ketuk karakter di kantor atau nama di daftar untuk melihat apa yang sedang dikerjakan.",
+    );
+  });
+
+  it("orders cards: roster, detail, activity, legend", () => {
+    renderPanel(root, view({ agents: [agent()] }));
+    const titles = [...root.querySelectorAll("section > h2")].map((h) => h.textContent);
+    expect(titles).toEqual(["Di kantor", "Detail", "Aktivitas", "Arti gerakan"]);
+  });
+
+  it("shows Sekarang, Sumber and history in detail mode", () => {
+    const feed = [
+      feedItem({ text: "npm test" }),
+      feedItem({ agentId: "other", text: "other agent" }),
+      feedItem({ text: "Edit a.ts" }),
+    ];
+    renderPanel(root, view({ agents: [detailAgent()], selected: "a", mode: "detail", feed }));
+    const card = root.querySelector(".detail");
+    const kv = card?.querySelector(".kv")?.textContent ?? "";
+    expect(kv).toContain("Sekarang");
+    expect(kv).toContain("Bash npm test");
+    expect(kv).toContain("Sumber");
+    expect(kv).toContain("Claude Code · hooks");
+    expect(card?.querySelector(".lock")).toBeNull();
+    const hist = [...(card?.querySelectorAll(".hist li") ?? [])].map((li) => li.textContent);
+    expect(hist).toHaveLength(2);
+    expect(hist[0]).toContain("npm test");
+    expect(hist.join()).not.toContain("other agent");
+  });
+
+  it("shows a dash when there is no current detail and caps history at 5", () => {
+    const feed = Array.from({ length: 8 }, (_, i) => feedItem({ text: `item ${i}` }));
+    renderPanel(
+      root,
+      view({
+        agents: [detailAgent({ detail: undefined })],
+        selected: "a",
+        mode: "detail",
+        feed,
+      }),
+    );
+    expect(root.querySelector(".kv dd")?.textContent).toBe("—");
+    expect(root.querySelectorAll(".detail .hist li")).toHaveLength(5);
+  });
+
+  it("shows subagent count for parents", () => {
+    const agents = [
+      detailAgent({ id: "p" }),
+      detailAgent({ id: "s1", parentId: "p", desk: null }),
+      detailAgent({ id: "s2", parentId: "p", desk: null }),
+    ];
+    renderPanel(root, view({ agents, selected: "p", mode: "detail" }));
+    expect(root.querySelector(".detail .kv")?.textContent).toContain("2 aktif");
+    renderPanel(root, view({ agents, selected: "s1", mode: "detail" }));
+    const kv = root.querySelector(".detail .kv")?.textContent ?? "";
+    expect(kv).not.toContain("aktif");
+    expect(kv).toContain("Subagent dari Claude");
+  });
+
+  it("feed shows at most 14 items", () => {
+    const feed = Array.from({ length: 30 }, (_, i) => feedItem({ text: `item ${i}` }));
+    renderPanel(root, view({ agents: [agent()], feed }));
+    expect(root.querySelectorAll(".feed li")).toHaveLength(14);
+    expect(root.querySelector(".feed li")?.textContent).toContain("item 0");
+  });
+
+  it("renders detail text without interpreting HTML", () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    renderPanel(
+      root,
+      view({
+        agents: [detailAgent({ detail: { tool: "Bash", target: evil } })],
+        selected: "a",
+        mode: "detail",
+        feed: [feedItem({ text: evil, name: evil })],
+      }),
+    );
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.querySelector(".kv")?.textContent).toContain(evil);
+    expect(root.querySelector(".feed")?.textContent).toContain(evil);
   });
 });
