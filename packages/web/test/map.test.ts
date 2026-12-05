@@ -101,14 +101,71 @@ describe("parseOfficeMap", () => {
   });
 });
 
+describe("parseOfficeMap tiled compatibility and hardening", () => {
+  const floorOf = (m: Json): Json => m.layers.find((l: Json) => l.name === "floor");
+
+  it("treats a gid without a tiles entry as walkable", () => {
+    const m = raw();
+    const gid = floorOf(m).data[2 * 24 + 2];
+    const ts = m.tilesets[0];
+    ts.tiles = ts.tiles.filter((t: Json) => t.id !== gid - ts.firstgid);
+    expect(parseOfficeMap(m).blocked.has("2,2")).toBe(false);
+  });
+
+  it("rejects a gid beyond tilecount and a bad tilecount", () => {
+    const a = raw();
+    floorOf(a).data[0] = a.tilesets[0].firstgid + a.tilesets[0].tilecount;
+    expect(() => parseOfficeMap(a)).toThrow(/outside the tileset/);
+    for (const bad of [0, -1, 1.5, "34", undefined]) {
+      const b = raw();
+      b.tilesets[0].tilecount = bad;
+      expect(() => parseOfficeMap(b)).toThrow(MapError);
+    }
+  });
+
+  it("rejects a door on a blocked tile", () => {
+    const m = raw();
+    const door = objectsOf(m).find((o: Json) => o.type === "door");
+    floorOf(m).data[Math.floor(door.y / 16) * 24 + Math.floor(door.x / 16)] = 1;
+    expect(() => parseOfficeMap(m)).toThrow(/door at tile 11,11/);
+  });
+
+  it("rejects a desk on a blocked tile", () => {
+    const m = raw();
+    floorOf(m).data[4 * 24 + 2] = 1;
+    expect(() => parseOfficeMap(m)).toThrow(/desk 0 at tile 2,4/);
+  });
+
+  const cases: [string, (m: Json) => void][] = [
+    ["desk index 8", (m) => (objectsOf(m)[0].properties[0].value = 8)],
+    ["desk index -1", (m) => (objectsOf(m)[0].properties[0].value = -1)],
+    ["desk index 1.5", (m) => (objectsOf(m)[0].properties[0].value = 1.5)],
+    ["fractional x", (m) => (objectsOf(m)[0].x = 40.5)],
+    ["fractional y", (m) => (objectsOf(m)[0].y = 72.25)],
+    ["negative x", (m) => (objectsOf(m)[0].x = -8)],
+    ["negative y", (m) => (objectsOf(m)[0].y = -8)],
+    ["negative gid", (m) => (floorOf(m).data[0] = -1)],
+    ["fractional width", (m) => (m.width = 24.5)],
+    ["isometric", (m) => (m.orientation = "isometric")],
+  ];
+  it.each(cases)("rejects %s with MapError", (_name, mutate) => {
+    const m = raw();
+    mutate(m);
+    expect(() => parseOfficeMap(m)).toThrow(MapError);
+  });
+});
+
 describe("findPath", () => {
   const map: OfficeMap = parseOfficeMap(raw());
 
   it("walks around the meeting table", () => {
-    const path = findPath(map, map.door, map.spots.meeting[0]);
-    expect(path.length).toBeGreaterThan(0);
-    expect(path[path.length - 1]).toEqual(map.spots.meeting[0]);
-    let prev = map.door;
+    // Opposite sides of the table: the straight line crosses it, so the path must detour.
+    const from: [number, number] = [15, 3];
+    const to: [number, number] = [20, 3];
+    const path = findPath(map, from, to);
+    expect(path[path.length - 1]).toEqual(to);
+    expect(path.length).toBeGreaterThan(Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]));
+    let prev = from;
     for (const p of path) {
       expect(Math.abs(p[0] - prev[0]) + Math.abs(p[1] - prev[1])).toBe(1);
       expect(map.blocked.has(key(p))).toBe(false);
@@ -129,6 +186,17 @@ describe("findPath", () => {
     const walled: OfficeMap = { ...map, blocked: new Set(map.blocked) };
     for (const n of ["3,2", "2,1", "2,3", "1,2"]) walled.blocked.add(n);
     expect(findPath(walled, map.door, [2, 2])).toEqual([[2, 2]]);
+  });
+
+  it("returns [to] for an out-of-range target", () => {
+    expect(findPath(map, map.door, [99, 99])).toEqual([[99, 99]]);
+    expect(findPath(map, map.door, [-1, 0])).toEqual([[-1, 0]]);
+  });
+
+  it("works from a blocked start tile", () => {
+    const from = map.spots.sofa[0];
+    const path = findPath(map, from, map.door);
+    expect(path[path.length - 1]).toEqual(map.door);
   });
 
   it("is deterministic", () => {

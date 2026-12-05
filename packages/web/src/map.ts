@@ -26,7 +26,6 @@ type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export const keyOf = ([x, y]: Tile): string => `${x},${y}`;
 
@@ -80,6 +79,9 @@ export function parseOfficeMap(json: unknown): OfficeMap {
     throw new MapError("tileset needs an integer firstgid >= 1");
   }
   const firstgid = tileset.firstgid;
+  const { tilecount } = tileset;
+  if (!isInt(tilecount) || tilecount < 1)
+    throw new MapError("tileset tilecount must be a positive integer");
   const blockedById = readBlocked(tileset);
 
   const floor = layerOf(json.layers, "floor", "tilelayer");
@@ -90,9 +92,11 @@ export function parseOfficeMap(json: unknown): OfficeMap {
   floor.data.forEach((gid: unknown, i: number) => {
     if (!isInt(gid) || gid < 0) throw new MapError(`floor tile ${i} is not a valid gid`);
     if (gid === 0) return;
-    const isBlocked = blockedById.get(gid - firstgid);
-    if (isBlocked === undefined) throw new MapError(`floor tile ${i} uses unknown gid ${gid}`);
-    if (isBlocked) blocked.add(keyOf([i % w, Math.floor(i / w)]));
+    const id = gid - firstgid;
+    if (id < 0 || id >= tilecount)
+      throw new MapError(`floor tile ${i} uses gid ${gid} outside the tileset`);
+    // Tiled omits tiles without properties from `tiles`, so a missing entry means walkable.
+    if (blockedById.get(id) === true) blocked.add(keyOf([i % w, Math.floor(i / w)]));
   });
 
   const spotsLayer = layerOf(json.layers, "spots", "objectgroup");
@@ -104,7 +108,7 @@ export function parseOfficeMap(json: unknown): OfficeMap {
 
   for (const o of spotsLayer.objects) {
     if (!isObj(o)) throw new MapError("a spot is not an object");
-    if (!isNum(o.x) || !isNum(o.y)) throw new MapError("a spot has no numeric x/y");
+    if (!isInt(o.x) || !isInt(o.y)) throw new MapError("a spot needs integer x/y");
     const tx = Math.floor(o.x / TILE_PX);
     const ty = Math.floor(o.y / TILE_PX);
     if (o.x < 0 || o.y < 0 || tx >= w || ty >= h) {
@@ -144,6 +148,14 @@ export function parseOfficeMap(json: unknown): OfficeMap {
   if (doors.length !== 1) throw new MapError(`exactly one door is required, found ${doors.length}`);
   for (const kind of SPOT_LISTS) {
     if (spots[kind].length === 0) throw new MapError(`no "${kind}" spots`);
+  }
+
+  desks.forEach((d, i) => {
+    if (blocked.has(keyOf(d)))
+      throw new MapError(`desk ${i} at tile ${keyOf(d)} is on a blocked tile`);
+  });
+  if (blocked.has(keyOf(doors[0]))) {
+    throw new MapError(`door at tile ${keyOf(doors[0])} is on a blocked tile`);
   }
 
   return { w, h, tile: TILE_PX, desks, spots, door: doors[0], blocked };
