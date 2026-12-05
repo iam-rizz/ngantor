@@ -13,7 +13,7 @@ A separate hook: `PostToolUseFailure` (fires instead of `PostToolUse`). Fields: 
 ## 2. Subagent id at start and end?
 Yes. `SubagentStart` and `SubagentStop` both carry `agent_id` (e.g. `a151f2f9ac96042ce`) and `agent_type` (`Explore`). `SubagentStart` has only: session_id, transcript_path, cwd, prompt_id, agent_id, agent_type (no tool_use_id, no description). `SubagentStop` adds `agent_transcript_path`, `last_assistant_message`, `stop_hook_active`, `background_tasks`, `session_crons`.
 Link to the parent Agent tool call: `PostToolUse` of the `Agent` tool has `tool_response.agentId` (== `agent_id`) and `tool_use_id` (== the `PreToolUse` one). `PreToolUse` Agent has no agent id yet.
-Parallel subagents: each gets its own distinct `agent_id`; start/stop events interleave.
+Parallel subagents: each gets its own distinct `agent_id`; start/stop events interleave. (Seen in raw capture only, no fixture.)
 
 ## 3. Subagent tool name
 `Agent` (not `Task`). `tool_input`: `description`, `prompt`, `subagent_type` (e.g. `Explore`), optional `run_in_background`. `tool_response` (sync): `status: "completed"`, `agentId`, `agentType`, `content`, `toolsUsed`, usage fields.
@@ -25,7 +25,7 @@ They carry the PARENT's `session_id` (only one session id seen across the whole 
 ## Other
 - `SessionStart`: `source` (`startup`). `SessionEnd`: `reason` (`other` in -p mode). `Stop`: `last_assistant_message`, `background_tasks`.
 - `Notification` (docs): `notification_type` (`permission_prompt`, `idle_prompt`, ...), `message`.
-- Raw hooks on subagent stop also include `background_tasks[].status` e.g. `running` for the async one.
+- Raw hooks on subagent stop also include `background_tasks[].status` e.g. `running` for the async one. (Seen in raw capture only, no fixture.)
 
 ## Recommendation for Task 7
 Strategy A. Child agent = `cc:<h>:<agent_id>`, created on `SubagentStart`, ended on `SubagentStop` (same `agent_id`). Tool hooks with `agent_id` present must NOT update the parent character (route to the child with that id, or ignore for 0.1a). `PreToolUse/PostToolUse` of tool `Agent` on the parent: treat as a parent "delegating" activity only; do not use PostToolUse Agent as end signal (async case).

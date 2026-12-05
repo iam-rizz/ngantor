@@ -21,7 +21,7 @@
     "description": "Read and grep a.txt",
     "resolvedModel": "claude-haiku-5-5",
     "prompt": "Read /home/user/project/a.txt and grep it for the word \"world\". Report in one line: whether \"world\" was found and the matching line content. Do not modify any files.",
-    "outputFile": "/tmp/claude-0/-home-user-project/00000000-0000-4000-8000-000000000001/tasks/a732726a02f111ff3.output",
+    "outputFile": "/tmp/claude-1000/-home-user-project/00000000-0000-4000-8000-000000000001/tasks/a732726a02f111ff3.output",
     "canReadOutputFile": true,
     "canContinueAgent": true
   },
