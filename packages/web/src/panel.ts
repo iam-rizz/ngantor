@@ -200,9 +200,15 @@ function detailCard(view: PanelView): HTMLElement {
   return card;
 }
 
+const FEED_EMPTY_TEXT = "Belum ada aktivitas.";
+
 function feedCard(feed: FeedItem[]): HTMLElement {
   const card = el("section", "card");
   card.append(el("h2", undefined, "Aktivitas"));
+  if (feed.length === 0) {
+    card.append(el("p", "empty", FEED_EMPTY_TEXT));
+    return card;
+  }
   const list = el("ul", "feed");
   for (const item of feed.slice(0, FEED_SHOWN)) {
     const li = el("li");

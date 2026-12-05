@@ -192,6 +192,25 @@ describe("renderPanel", () => {
     expect(titles).toEqual(["Di kantor", "Detail", "Aktivitas", "Arti gerakan"]);
   });
 
+  it("shows a muted empty line in the activity card when the feed is empty", () => {
+    renderPanel(root, view({ agents: [agent()], feed: [] }));
+    const card = [...root.querySelectorAll("section")].find(
+      (c) => c.querySelector("h2")?.textContent === "Aktivitas",
+    );
+    const empty = card?.querySelector("p.empty");
+    expect(empty?.textContent).toBe("Belum ada aktivitas.");
+    expect(card?.querySelector("ul.feed")).toBeNull();
+  });
+
+  it("drops the empty line once the feed has items", () => {
+    renderPanel(root, view({ agents: [agent()], feed: [feedItem({ text: "npm test" })] }));
+    const card = [...root.querySelectorAll("section")].find(
+      (c) => c.querySelector("h2")?.textContent === "Aktivitas",
+    );
+    expect(card?.querySelector("p.empty")).toBeNull();
+    expect(card?.querySelectorAll("ul.feed li")).toHaveLength(1);
+  });
+
   it("shows Sekarang, Sumber and history in detail mode", () => {
     const feed = [
       feedItem({ text: "npm test" }),

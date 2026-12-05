@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findPath, MapError, type OfficeMap, parseOfficeMap } from "../src/map";
+import { fetchOfficeMap, findPath, MapError, type OfficeMap, parseOfficeMap } from "../src/map";
 
 // biome-ignore lint/suspicious/noExplicitAny: fixtures are mutated freely to build malformed maps
 type Json = any;
@@ -223,5 +223,50 @@ describe("findPath", () => {
       }
       for (const p of path.slice(0, -1)) expect(map.blocked.has(key(p))).toBe(false);
     }
+  });
+});
+
+describe("fetchOfficeMap", () => {
+  const respond =
+    (body: string, status = 200) =>
+    async () =>
+      new Response(body, { status });
+
+  it("returns the parsed map and the raw JSON", async () => {
+    const text = JSON.stringify(raw());
+    const { map, json } = await fetchOfficeMap(respond(text), "/map/office.json");
+    expect(map.desks).toHaveLength(8);
+    expect(json).toEqual(raw());
+  });
+
+  it("asks for the given URL", async () => {
+    const seen: string[] = [];
+    const text = JSON.stringify(raw());
+    await fetchOfficeMap(async (url) => {
+      seen.push(String(url));
+      return new Response(text);
+    }, "/map/office.json");
+    expect(seen).toEqual(["/map/office.json"]);
+  });
+
+  it("rejects a non-OK response", async () => {
+    await expect(fetchOfficeMap(respond("nope", 404), "/m.json")).rejects.toThrow(/404/);
+  });
+
+  it("rejects the SPA fallback page served instead of the JSON", async () => {
+    await expect(
+      fetchOfficeMap(respond("<!doctype html><html></html>"), "/m.json"),
+    ).rejects.toThrow();
+  });
+
+  it("rejects JSON that is not a valid office map", async () => {
+    await expect(fetchOfficeMap(respond("{}"), "/m.json")).rejects.toBeInstanceOf(MapError);
+  });
+
+  it("rejects when the request itself fails", async () => {
+    const fail = async () => {
+      throw new TypeError("network down");
+    };
+    await expect(fetchOfficeMap(fail, "/m.json")).rejects.toThrow("network down");
   });
 });

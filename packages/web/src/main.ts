@@ -2,7 +2,7 @@ import "./style.css";
 import { login, logout } from "./auth";
 import { connect, defaultWsUrl } from "./client";
 import { openLoginModal, renderAuthControl } from "./login";
-import { type OfficeMap, parseOfficeMap } from "./map";
+import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
 import { Store } from "./store";
@@ -20,6 +20,7 @@ function byId<T extends HTMLElement>(id: string): T {
 const stage = byId("stage");
 const panel = byId("panel");
 const banner = byId("banner");
+const mapError = byId("map-error");
 const live = byId("live");
 const count = byId("count");
 const auth = byId("auth");
@@ -29,13 +30,15 @@ let selected: string | null = null;
 let officeMap: OfficeMap | null = null;
 let office: Office | null = null;
 
-// One banner element serves both messages; a dropped connection is the more urgent one.
-let reconnecting = false;
+// The map error is permanent for this page load, so it sits in the page flow instead of the
+// floating banner, which is kept for the passing reconnect notice.
 let mapFailed = false;
-const showBanner = () => {
-  const text = reconnecting ? RECONNECT_TEXT : mapFailed ? MAP_FAILED_TEXT : "";
-  banner.textContent = text;
-  banner.hidden = text === "";
+const showMapError = (err: unknown) => {
+  console.error("office map failed to load", err);
+  if (mapFailed) return;
+  mapFailed = true;
+  mapError.textContent = MAP_FAILED_TEXT;
+  mapError.hidden = false;
 };
 
 // Until the map is known the stage keeps its CSS height.
@@ -62,16 +65,9 @@ const select = (id: string | null) => {
   render();
 };
 
-async function loadMap(): Promise<{ map: OfficeMap; json: unknown }> {
-  const res = await fetch(MAP_URL);
-  if (!res.ok) throw new Error(`${MAP_URL}: HTTP ${res.status}`);
-  const json: unknown = await res.json();
-  return { map: parseOfficeMap(json), json };
-}
-
 // The panel and the live connection do not wait for the map, and keep working if it fails.
-loadMap().then(
-  ({ map, json }) => {
+fetchOfficeMap((url) => fetch(url), MAP_URL)
+  .then(({ map, json }) => {
     officeMap = map;
     fitStage();
     office = startOffice({
@@ -79,17 +75,13 @@ loadMap().then(
       tags: byId("tags"),
       store,
       onSelect: select,
+      onError: showMapError,
       map,
       mapJson: json,
     });
     office.select(selected);
-  },
-  (err: unknown) => {
-    console.error("office map failed to load", err);
-    mapFailed = true;
-    showBanner();
-  },
-);
+  })
+  .catch(showMapError);
 
 // Dropping stale state first avoids flashing the old detail (or the old view) until the new snapshot lands.
 const switchSession = () => {
@@ -131,11 +123,11 @@ const client = connect({
     live.dataset.state = status;
     // "connecting" follows "reconnecting" on every retry, so only "open" clears the banner.
     if (status === "reconnecting") {
-      reconnecting = true;
-      showBanner();
+      banner.textContent = RECONNECT_TEXT;
+      banner.hidden = false;
     } else if (status === "open") {
-      reconnecting = false;
-      showBanner();
+      banner.textContent = "";
+      banner.hidden = true;
     }
   },
 });

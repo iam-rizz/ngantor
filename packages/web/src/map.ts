@@ -163,6 +163,17 @@ export function parseOfficeMap(json: unknown): OfficeMap {
   return { w, h, tile: TILE_PX, desks, spots, door: doors[0], blocked };
 }
 
+// Fetches and validates the map; any network, HTTP, JSON or map error rejects.
+export async function fetchOfficeMap(
+  fetchFn: (url: string) => Promise<Response>,
+  url: string,
+): Promise<{ map: OfficeMap; json: unknown }> {
+  const res = await fetchFn(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const json: unknown = await res.json();
+  return { map: parseOfficeMap(json), json };
+}
+
 const STEPS: readonly Tile[] = [
   [0, -1],
   [1, 0],

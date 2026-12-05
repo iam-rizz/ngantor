@@ -48,6 +48,7 @@ const SCREEN_ON: ReadonlySet<Status> = new Set([
 ]);
 const MAP_KEY = "office";
 const TILESET_KEY = "office-tiles";
+const TILESET_URL = "/map/tileset.png";
 const TILESET_NAME = "office";
 
 export { stageHeight } from "./layout";
@@ -70,6 +71,8 @@ export interface OfficeOptions {
   tags: HTMLElement;
   store: Store;
   onSelect: (id: string | null) => void;
+  // Called when the office cannot be drawn although the map parsed (e.g. the tileset image failed).
+  onError: (err: Error) => void;
   map: OfficeMap;
   // The same document `map` was parsed from, handed to Phaser's Tiled loader.
   mapJson: unknown;
@@ -115,7 +118,11 @@ class OfficeScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image(TILESET_KEY, "/map/tileset.png");
+    // A missing PNG comes back from the Worker as the SPA page, which fails to decode: same event.
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
+      if (file.key === TILESET_KEY) this.opts.onError(new Error(`${TILESET_URL} failed to load`));
+    });
+    this.load.image(TILESET_KEY, TILESET_URL);
   }
 
   create(): void {
@@ -146,7 +153,7 @@ class OfficeScene extends Phaser.Scene {
     const tilemap = this.make.tilemap({ key: MAP_KEY });
     const tileset = tilemap.addTilesetImage(TILESET_NAME, TILESET_KEY);
     if (!tileset) {
-      console.error("office map: tileset image could not be used");
+      this.opts.onError(new Error("office map: tileset image could not be used"));
       return;
     }
     tilemap.createLayer("floor", tileset, 0, 0);
