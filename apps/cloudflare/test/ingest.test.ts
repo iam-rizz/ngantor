@@ -95,14 +95,17 @@ describe("ingest", () => {
     expect((await storedState())?.agents.gen1?.source).toBe("generic");
   });
 
-  it("21st event in one second is rate limited", async () => {
+  // The bucket refills on the real clock, so a slow runner can earn a token back during a 21-request
+  // burst. The exact cut-off is covered with a fake clock in core; this checks the hub enforces it.
+  it("a burst beyond 20 events per second is rate limited", async () => {
     const codes: number[] = [];
-    for (let i = 0; i < 21; i++) {
+    for (let i = 0; i < 40; i++) {
       const res = await post("/ingest/claude-code", event({ kind: "activity" }), TEST_TOKEN_2);
       codes.push(res.status);
     }
     expect(codes.slice(0, 20).every((c) => c === 202)).toBe(true);
-    expect(codes[20]).toBe(429);
+    expect(codes).toContain(429);
+    expect(codes.every((c) => c === 202 || c === 429)).toBe(true);
   });
 
   it("state survives DO restart", async () => {
