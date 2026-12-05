@@ -47,7 +47,7 @@ describe("send error handling", () => {
     );
     const r = await send(cfg, ev);
     expect(r.status).toBe("network");
-    expect(r.error).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(r.error).not.toMatch(/\p{Cc}/u);
     expect(r.error?.length).toBeLessThanOrEqual(200);
     expect(r.error).toContain("boom");
   });

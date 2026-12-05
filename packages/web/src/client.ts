@@ -41,10 +41,27 @@ export function connect(opts: ConnectOptions): { close(): void } {
     timer = null;
   };
 
-  const open = () => {
+  const scheduleReconnect = () => {
+    opts.onStatus("reconnecting");
+    const jitter = 1 + (random() * 2 - 1) * JITTER;
+    const wait = Math.round(delay * jitter);
+    delay = Math.min(delay * 2, MAX_DELAY_MS);
+    cancelTimer();
+    timer = setT(open, wait);
+  };
+
+  function open() {
     cancelTimer();
     opts.onStatus("connecting");
-    const ws = new WS(opts.url);
+    let ws: WebSocket;
+    try {
+      ws = new WS(opts.url);
+    } catch {
+      // The constructor throws on bad URLs or blocked mixed content; retry like a dropped connection.
+      socket = null;
+      scheduleReconnect();
+      return;
+    }
     socket = ws;
     ws.addEventListener("open", () => {
       if (ws !== socket) return;
@@ -61,14 +78,9 @@ export function connect(opts: ConnectOptions): { close(): void } {
     });
     ws.addEventListener("close", () => {
       if (ws !== socket || closed) return;
-      opts.onStatus("reconnecting");
-      const jitter = 1 + (random() * 2 - 1) * JITTER;
-      const wait = Math.round(delay * jitter);
-      delay = Math.min(delay * 2, MAX_DELAY_MS);
-      cancelTimer();
-      timer = setT(open, wait);
+      scheduleReconnect();
     });
-  };
+  }
 
   const onVisible = () => {
     if (closed || doc.visibilityState !== "visible") return;

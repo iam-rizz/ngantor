@@ -10,7 +10,12 @@ class FakeWS {
   static instances: FakeWS[] = [];
   readyState = 0;
   listeners = new Map<string, ((e: unknown) => void)[]>();
+  static failNext = 0;
   constructor(public url: string) {
+    if (FakeWS.failNext > 0) {
+      FakeWS.failNext--;
+      throw new Error("SecurityError");
+    }
     FakeWS.instances.push(this);
   }
   addEventListener(t: string, fn: (e: unknown) => void) {
@@ -38,8 +43,9 @@ class FakeWS {
   }
 }
 
-function setup(random = () => 0.5) {
+function setup(random = () => 0.5, failNext = 0) {
   FakeWS.instances = [];
+  FakeWS.failNext = failNext;
   const timers = new Map<number, { fn: () => void; ms: number }>();
   let next = 1;
   const statuses: string[] = [];
@@ -104,6 +110,17 @@ describe("connect", () => {
     }
     expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
     expect(FakeWS.instances).toHaveLength(9);
+  });
+
+  it("a throwing WebSocket constructor reports reconnecting and retries with backoff", () => {
+    const t = setup(() => 0.5, 2);
+    expect(t.statuses).toEqual(["connecting", "reconnecting"]);
+    expect(t.pending().map((p) => p.ms)).toEqual([1000]);
+    t.fire();
+    expect(t.pending().map((p) => p.ms)).toEqual([2000]);
+    t.fire();
+    expect(FakeWS.instances).toHaveLength(1);
+    expect(t.statuses.at(-1)).toBe("connecting");
   });
 
   it("applies +-20% jitter", () => {
