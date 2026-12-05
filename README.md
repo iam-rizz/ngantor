@@ -6,14 +6,14 @@
 
 Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
 
-It is open source (MIT) and self-hostable. Version 0.1a ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
+It is open source (MIT) and self-hostable. Version 0.1b ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
 
 ## Privacy model
 
 - **The public view shows status only.** Visitors see who is in the office and what kind of activity they are doing (coding, research, waiting...), plus a name and an optional project label.
 - **`detail` never reaches a public client.** Events may carry a `detail` object (tool name, target, exit code). The hub validates and stores it, but filtering happens on the server, in `packages/core`, before anything is sent over the WebSocket. An end-to-end test records every WebSocket frame and fails if a detail marker shows up.
 - **The adapter masks secrets** before it sends anything: known token formats, `NAME=value` and `Name: value` pairs whose name looks secret, `--token`-style flags, `Authorization` headers, and passwords in URLs. Masking is best-effort pattern matching. A value that only appears on the next line, for example in a YAML block, can get through, so use `NGANTOR_DETAIL=none` if your commands carry secrets in unusual shapes. `none` stops the adapter from sending detail at all.
-- **0.1a has no login**, so no one can see detail yet. Detail is accepted and kept so that 0.1b only has to add an authenticated channel.
+- **Detail is visible only after you sign in.** The hub has one admin account. Signed-in viewers get a separate WebSocket channel that carries `detail`, shown in a detail card and an activity feed. The public channel never carries it, and never carries the admin user name. Login failures are limited to 5 per IP per 15 minutes.
 
 ## Quick start
 
@@ -46,16 +46,40 @@ These steps use the repository checkout. Package names below are what the packag
 
    To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.
 
+4. **Set up login** (optional, needed to see detail). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. It also runs on Bun.
+
+   ```sh
+   read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user <name>
+   npx wrangler secret put NGANTOR_ADMIN_USER -c apps/cloudflare/wrangler.jsonc
+   npx wrangler secret put NGANTOR_ADMIN_PASSWORD_HASH -c apps/cloudflare/wrangler.jsonc
+   npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
+   ```
+
+   Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
+
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
 ## Configuration
 
-| Setting                        | Where                                                                              | Values                                             | Default   |
-| ------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------- | --------- |
-| `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                            | `basic`   |
-| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it) | `project` |
-| `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                 | none      |
-| `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                      | none      |
+| Setting                        | Where                                                                              | Values                                                           | Default   |
+| ------------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- |
+| `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                                          | `basic`   |
+| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it)               | `project` |
+| `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                               | none      |
+| `NGANTOR_ADMIN_USER`           | hub secret                                                                         | the admin user name                                              | none      |
+| `NGANTOR_ADMIN_PASSWORD_HASH`  | hub secret                                                                         | `pbkdf2-sha256$<iterations>$<salt>$<hash>`, from `login-secrets` | none      |
+| `NGANTOR_SESSION_SECRET`       | hub secret                                                                         | random string, at least 32 characters                            | none      |
+| `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                                    | none      |
+
+## Editing the office map
+
+The office is drawn from a Tiled map at `packages/web/public/map/office.json` with `tileset.png`. Open it in [Tiled](https://www.mapeditor.org/), edit, and regenerate both files with:
+
+```sh
+npm run export-map -w packages/web
+```
+
+Tiles without properties are walkable. Characters walk along paths found on the tile grid.
 
 ## Made with Ngantor
 
@@ -72,11 +96,11 @@ npm run e2e                                     # builds, starts wrangler dev, r
 
 ## Roadmap
 
-- **0.1a** (this release): public office, Cloudflare hub, Claude Code adapter.
-- **0.1b**: single-account login, detail panel for logged-in viewers, Tiled map with a CC0 tileset.
+- **0.1a**: public office, Cloudflare hub, Claude Code adapter.
+- **0.1b** (this release): single-account login, detail panel for logged-in viewers, Tiled map.
 - **0.2**: Hermes adapter.
 - **0.3**: Bun and Docker hub for VPS hosting.
 
 ## License
 
-[MIT](LICENSE) (c) 2026 Rizz. Graphics are drawn in code, see [CREDITS.md](CREDITS.md).
+[MIT](LICENSE) (c) 2026 Rizz. Graphics are our own, see [CREDITS.md](CREDITS.md).

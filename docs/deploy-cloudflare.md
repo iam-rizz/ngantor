@@ -46,16 +46,57 @@ When adding a token, append the new hash to the existing value, since `secret pu
 
 Remove its hash from the list and run `secret put` again with the shortened value. Requests with that token get 401 right away. There is no other state to clean up.
 
-## 5. Variables
+## 5. Login
+
+Login is optional. Without it the public office works and nobody sees `detail`. The hub needs three secrets:
+
+| Name | Value |
+|---|---|
+| `NGANTOR_ADMIN_USER` | the admin user name |
+| `NGANTOR_ADMIN_PASSWORD_HASH` | `pbkdf2-sha256$<iterations>$<salt>$<hash>` |
+| `NGANTOR_SESSION_SECRET` | random string, at least 32 characters |
+
+Generate them with the script (needs Bun). The password comes from stdin and must be at least 12 characters:
+
+```sh
+read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user <name>
+```
+
+The script prints three `wrangler secret put` commands with the values. Run each one and paste the value:
+
+```sh
+npx wrangler secret put NGANTOR_ADMIN_USER -c apps/cloudflare/wrangler.jsonc
+npx wrangler secret put NGANTOR_ADMIN_PASSWORD_HASH -c apps/cloudflare/wrangler.jsonc
+npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
+```
+
+If a secret is missing, malformed, or the session secret is shorter than 32 characters, login is disabled (the login endpoint answers 503) and the public office keeps working.
+
+The session is the `ngantor_session` cookie (`HttpOnly`, `SameSite=Lax`, 7 days). After 5 failed logins from one IP within 15 minutes, further attempts get 429 until the window passes.
+
+### Changing the password
+
+Run the script again with the new password and set `NGANTOR_ADMIN_PASSWORD_HASH` with the new hash. Existing sessions stay valid, because they are signed with the session secret, not the password.
+
+### Signing out everywhere
+
+Change `NGANTOR_SESSION_SECRET` to a new random value (`secret put`). Every existing cookie stops verifying, and all viewers drop back to the public view and have to sign in again.
+
+### PBKDF2 iterations
+
+The hash uses 20000 iterations, chosen to stay inside the Workers free tier CPU limit. The count is stored in the hash, so it can be raised later without invalidating old hashes. Measurements and the reasoning are in [notes/pbkdf2-workers.md](notes/pbkdf2-workers.md).
+
+## 6. Variables
 
 | Name | Kind | Values | Default |
 |---|---|---|---|
 | `NGANTOR_PUBLIC_LABELS` | var (`wrangler.jsonc`) | `project` shows the project name, `generic` hides it | `project` |
 | `NGANTOR_TOKEN_HASHES` | secret | comma-separated SHA-256 hex | none |
+| `NGANTOR_ADMIN_USER`, `NGANTOR_ADMIN_PASSWORD_HASH`, `NGANTOR_SESSION_SECRET` | secrets | see section 5 | none |
 
-On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`) controls how much `detail` the hook sends. `none` sends no detail. The public view never shows detail regardless of this setting in 0.1a.
+On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`) controls how much `detail` the hook sends. `none` sends no detail. The public view never shows detail regardless of this setting; only signed-in viewers see it.
 
-## 6. Install the hook
+## 7. Install the hook
 
 ```sh
 npm run build -w adapters/claude-code
@@ -80,6 +121,8 @@ Create `apps/cloudflare/.dev.vars` (gitignored) with a throwaway token hash:
 NGANTOR_TOKEN_HASHES=<sha256 hex of a token you made with npm run token>
 ```
 
+To try login locally, add `NGANTOR_ADMIN_USER`, `NGANTOR_ADMIN_PASSWORD_HASH` and `NGANTOR_SESSION_SECRET` to the same file, with values from the login script.
+
 Then:
 
 ```sh
@@ -91,4 +134,4 @@ The web client must be built first, otherwise the assets directory is empty. Poi
 
 ## End-to-end tests
 
-`npm run e2e` builds the web client and the adapter, starts `wrangler dev` on port 8799 with a fake test token, and runs Playwright for a mobile (390x844) and a desktop (1440x900) viewport. It never talks to Cloudflare.
+`npm run e2e` builds the web client and the adapter, starts `wrangler dev` on port 8799 with a fake test token and a fake admin login (all passed as `--var`), and runs Playwright for a mobile (390x844) and a desktop (1440x900) viewport. It never talks to Cloudflare.
