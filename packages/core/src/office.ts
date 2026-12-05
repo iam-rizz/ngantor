@@ -140,8 +140,19 @@ const makeRoom = (d: Draft, slots: number, keepId: string | null, now: number): 
   return true;
 };
 
+// Numbering restarts once the last agent with a name has left; it stays stable while any remains.
+export const pruneOrdinals = (
+  agents: Record<string, AgentState>,
+  ordinals: Record<string, number>,
+): Record<string, number> => {
+  const live = new Set(Object.values(agents).map((a) => a.label.name));
+  return Object.fromEntries(Object.entries(ordinals).filter(([name]) => live.has(name)));
+};
+
 const nextOrdinal = (d: Draft, name: string): number => {
-  const ordinal = (d.ordinals[name] ?? 0) + 1;
+  // An eviction earlier in the same event may have removed the last agent with this name.
+  const live = Object.values(d.agents).some((a) => a.label.name === name);
+  const ordinal = (live ? (d.ordinals[name] ?? 0) : 0) + 1;
   d.ordinals = { ...d.ordinals, [name]: ordinal };
   return ordinal;
 };
@@ -307,11 +318,7 @@ export function applyEvent(
     }
   }
 
-  // Numbering restarts once the last agent with a name has left; it stays stable while any remains.
-  const live = new Set(Object.values(d.agents).map((a) => a.label.name));
-  const ordinals = Object.fromEntries(
-    Object.entries(d.ordinals).filter(([name]) => live.has(name)),
-  );
+  const ordinals = pruneOrdinals(d.agents, d.ordinals);
   const recent = [...state.recent, ev].slice(-RECENT_LIMIT);
   return { state: { agents: d.agents, ordinals, recent }, changes: d.changes };
 }

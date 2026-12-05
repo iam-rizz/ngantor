@@ -162,4 +162,13 @@ describe("timers", () => {
       expect(second.state).toBe(first.state);
     }
   });
+
+  it("ordinal numbering restarts when the last agent with that name leaves on a timer", () => {
+    const s = run([[ev({ agentId: "a", kind: "session.start", activity: undefined }), 0]]);
+    const left = tick(s, LEAVE_AFTER_MS).state;
+    expect(left.agents.a).toBeUndefined();
+    expect(left.ordinals).toEqual({});
+    const next = applyEvent(left, ev({ agentId: "b", kind: "session.start" }), LEAVE_AFTER_MS + 1);
+    expect(next.state.agents.b?.ordinal).toBe(1);
+  });
 });

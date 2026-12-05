@@ -282,6 +282,16 @@ describe("applyEvent", () => {
     expect(s.agents.d?.ordinal).toBe(1);
   });
 
+  it("ordinal numbering restarts when the last agent with that name is evicted", () => {
+    let s = run([[start("a"), 1]]);
+    for (let i = 0; i < 7; i++) {
+      s = applyEvent(s, { ...start(`h${i}`), label: { name: "Hermes" } }, 10 + i).state;
+    }
+    const r = applyEvent(s, start("b"), 100);
+    expect(r.state.agents.a).toBeUndefined();
+    expect(r.state.agents.b?.ordinal).toBe(1);
+  });
+
   it("ordinal numbering restarts when the last agent with that name leaves", () => {
     let s = run([[start("a"), 1]]);
     s = applyEvent(s, ev({ agentId: "a", kind: "session.end" }), 2).state;

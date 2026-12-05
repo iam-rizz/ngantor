@@ -1,5 +1,5 @@
 import type { AgentState, Change, OfficeState } from "./office";
-import { childrenOf, removeAgentTree, returnFromMeeting, spotFor } from "./office";
+import { childrenOf, pruneOrdinals, removeAgentTree, returnFromMeeting, spotFor } from "./office";
 
 export const IDLE_AFTER_MS = 300_000;
 export const LEAVE_AFTER_MS = 1_800_000;
@@ -55,7 +55,8 @@ export function tick(state: OfficeState, now: number): { state: OfficeState; cha
 
   if (leaves.length === 0 && touched.size === 0) return { state, changes: [] };
   const upserts: Change[] = [...touched].map((id) => ({ type: "upsert", id }));
-  return { state: { ...state, agents }, changes: [...leaves, ...upserts] };
+  const ordinals = leaves.length > 0 ? pruneOrdinals(agents, state.ordinals) : state.ordinals;
+  return { state: { ...state, agents, ordinals }, changes: [...leaves, ...upserts] };
 }
 
 export function nextDeadline(state: OfficeState): number | null {
