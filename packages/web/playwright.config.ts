@@ -1,9 +1,20 @@
-import { createHash } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_PORT, E2E_TOKEN } from "./e2e/constants";
+import { E2E_PASSWORD, E2E_PORT, E2E_SESSION_SECRET, E2E_TOKEN, E2E_USER } from "./e2e/constants";
 
 const PORT = E2E_PORT;
 const tokenHash = createHash("sha256").update(E2E_TOKEN).digest("hex");
+
+// Same format as packages/core hashPassword: pbkdf2-sha256$<iterations>$<salt>$<hash>, base64url.
+// 1000 iterations keeps the test hub fast; the hub accepts any count in range.
+const E2E_ITERATIONS = 1000;
+const salt = randomBytes(16);
+const passwordHash = [
+  "pbkdf2-sha256",
+  E2E_ITERATIONS,
+  salt.toString("base64url"),
+  pbkdf2Sync(E2E_PASSWORD, salt, E2E_ITERATIONS, 32, "sha256").toString("base64url"),
+].join("$");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -24,7 +35,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // Fresh DO storage per run; the token hash is passed as a var so no secret file is written.
+    // Fresh DO storage per run; secrets are passed as vars so no secret file is written.
     command: [
       "rm -rf apps/cloudflare/.wrangler/e2e-state",
       "npm run build -w packages/web",
@@ -34,6 +45,10 @@ export default defineConfig({
         `--port ${PORT} --ip 127.0.0.1`,
         "--persist-to apps/cloudflare/.wrangler/e2e-state",
         `--var NGANTOR_TOKEN_HASHES:${tokenHash}`,
+        // Single quotes keep the shell from expanding the `$` separators in the hash.
+        `--var NGANTOR_ADMIN_USER:${E2E_USER}`,
+        `--var 'NGANTOR_ADMIN_PASSWORD_HASH:${passwordHash}'`,
+        `--var NGANTOR_SESSION_SECRET:${E2E_SESSION_SECRET}`,
       ].join(" "),
     ].join(" && "),
     cwd: "../..",
