@@ -1,0 +1,16 @@
+{
+  "name": "@ngantor/claude-code",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup",
+    "test": "npm run build && vitest run"
+  },
+  "dependencies": {
+    "@ngantor/core": "*"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.0"
+  }
+}

@@ -1,4 +1,8 @@
 {
   "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "apps/cloudflare" }]
+  "references": [
+    { "path": "packages/core" },
+    { "path": "apps/cloudflare" },
+    { "path": "adapters/claude-code" }
+  ]
 }
