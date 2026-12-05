@@ -1,6 +1,7 @@
 import type { PublicAgent } from "@ngantor/core";
 import { DESKS, DOOR, SPOTS, type Tile } from "../scripts/default-office";
 import { TILE } from "./art";
+import type { OfficeMap } from "./map";
 
 export type { SpotList, Tile } from "../scripts/default-office";
 
@@ -30,5 +31,23 @@ export function spotFor(agent: PublicAgent, occupied: Set<string>): Tile {
       return firstFree([...SPOTS.sofa, ...SPOTS.coffee], occupied);
     case "door":
       return DOOR;
+  }
+}
+
+// Same behaviour as spotFor, with positions taken from the loaded Tiled map.
+export function spotForMap(agent: PublicAgent, occupied: Set<string>, map: OfficeMap): Tile {
+  switch (agent.spot) {
+    case "desk": {
+      const desk = agent.desk === null ? undefined : map.desks[agent.desk];
+      return desk ?? firstFree(map.spots.coffee, occupied);
+    }
+    case "shelf":
+      return firstFree(map.spots.shelf, occupied);
+    case "meeting":
+      return firstFree(map.spots.meeting, occupied);
+    case "sofa":
+      return firstFree([...map.spots.sofa, ...map.spots.coffee], occupied);
+    case "door":
+      return map.door;
   }
 }

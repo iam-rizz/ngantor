@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PublicAgent } from "@ngantor/core";
 import { describe, expect, it } from "vitest";
-import { DESKS, DOOR, MAP, SPOTS, spotFor, TILE } from "../src/layout";
+import { DESKS, DOOR, MAP, SPOTS, spotFor, spotForMap, TILE } from "../src/layout";
+import { parseOfficeMap } from "../src/map";
+
+const officeMap = parseOfficeMap(
+  JSON.parse(readFileSync(join(__dirname, "../public/map/office.json"), "utf8")),
+);
 
 const agent = (over: Partial<PublicAgent> = {}): PublicAgent => ({
   id: "a",
@@ -98,5 +105,19 @@ describe("layout", () => {
   it("falls back to a listed spot when every spot is taken", () => {
     const occupied = new Set(SPOTS.shelf.map(key));
     expect(inList(SPOTS.shelf, spotFor(agent({ spot: "shelf" }), occupied))).toBe(true);
+  });
+});
+
+describe("spotForMap", () => {
+  it("matches the 0.1a spotFor on the default map", () => {
+    for (const spot of ["desk", "shelf", "meeting", "sofa", "door"] as const) {
+      for (const occ of [new Set<string>(), new Set([key(SPOTS.shelf[0]), key(SPOTS.sofa[0])])]) {
+        const a = agent({ spot, desk: 2 });
+        expect(spotForMap(a, occ, officeMap)).toEqual(spotFor(a, occ));
+      }
+    }
+    expect(spotForMap(agent({ desk: null }), new Set([key(SPOTS.coffee[0])]), officeMap)).toEqual(
+      SPOTS.coffee[1],
+    );
   });
 });
