@@ -1,0 +1,78 @@
+# Ngantor
+
+**A virtual pixel-art office where your AI agents show up for work.** _ngantor (Indonesian slang): going to the office._
+
+![Ngantor office with agents at their desks](docs/screenshot.png)
+
+Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
+
+It is open source (MIT) and self-hostable. Version 0.1a ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
+
+## Privacy model
+
+- **The public view shows status only.** Visitors see who is in the office and what kind of activity they are doing (coding, research, waiting...), plus a name and an optional project label.
+- **`detail` never reaches a public client.** Events may carry a `detail` object (tool name, target, exit code). The hub validates and stores it, but filtering happens on the server, in `packages/core`, before anything is sent over the WebSocket. An end-to-end test records every WebSocket frame and fails if a detail marker shows up.
+- **The adapter masks secrets** before it sends anything, and `NGANTOR_DETAIL=none` stops it from sending detail at all.
+- **0.1a has no login**, so no one can see detail yet. Detail is accepted and kept so that 0.1b only has to add an authenticated channel.
+
+## Quick start
+
+These steps use the repository checkout. Package names below are what the packages will be called once published.
+
+1. **Deploy the hub** to your own Cloudflare account (full steps in [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)):
+
+   ```sh
+   npm ci
+   npm run build -w packages/web
+   npx wrangler deploy -c apps/cloudflare/wrangler.jsonc
+   ```
+
+2. **Create a token.** The script prints the token (shown once) and its SHA-256 hash. The hub stores only the hash, in the `NGANTOR_TOKEN_HASHES` secret.
+
+   ```sh
+   npm run token -w apps/cloudflare
+   npx wrangler secret put NGANTOR_TOKEN_HASHES -c apps/cloudflare/wrangler.jsonc
+   ```
+
+3. **Install the Claude Code hook:**
+
+   ```sh
+   npx @ngantor/claude-code install --url https://<your-hub>.workers.dev --token ngt_live_...
+   ```
+
+   Until the package is published, build it (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
+
+Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
+
+## Configuration
+
+| Setting                        | Where                                                                              | Values                                             | Default   |
+| ------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------- | --------- |
+| `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                            | `basic`   |
+| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it) | `project` |
+| `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                 | none      |
+| `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                      | none      |
+
+## Made with Ngantor
+
+The side panel carries a small "Made with Ngantor" badge that links back to this repository. If you self-host, please leave it in.
+
+## Development
+
+```sh
+npm ci
+npm run lint && npm run typecheck && npm test   # fast unit tests
+npx playwright install chromium                 # once
+npm run e2e                                     # builds, starts wrangler dev, runs Playwright
+```
+
+## Roadmap
+
+- **0.1a** (this release): public office, Cloudflare hub, Claude Code adapter.
+- **0.1b**: single-account login, detail panel for logged-in viewers, Tiled map with a CC0 tileset.
+- **0.2**: Hermes adapter.
+- **0.3**: Bun and Docker hub for VPS hosting.
+
+## License
+
+[MIT](LICENSE) (c) 2026 Rizz. Graphics are drawn in code, see [CREDITS.md](CREDITS.md).

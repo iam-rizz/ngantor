@@ -10,7 +10,8 @@
   "scripts": {
     "lint": "biome check .",
     "typecheck": "tsc -b",
-    "test": "npm test --workspaces --if-present"
+    "test": "npm test --workspaces --if-present",
+    "e2e": "playwright test -c packages/web"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
