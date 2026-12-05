@@ -1,12 +1,17 @@
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
-  writeFileSync,
+  statSync,
+  unlinkSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
 import type { DetailLevel } from "@ngantor/core";
@@ -61,6 +66,9 @@ function validate(url: string, token: string): void {
       "Hub URL must use https:// (plain http is only allowed for localhost/127.0.0.1)",
     );
   }
+  if (parsed.username || parsed.password) {
+    throw new Error("Hub URL must not contain embedded credentials; pass the token with --token");
+  }
   if (!TOKEN_PATTERN.test(token)) {
     throw new Error(
       "Invalid token: expected the format ngt_live_ followed by 43 URL-safe characters",
@@ -83,14 +91,35 @@ function readSettings(path: string): Json | null {
       `${path} is not a JSON object; fix it by hand and run again (nothing was changed)`,
     );
   }
+  const bad = `${path} has an unexpected "hooks" shape (expected an object of arrays); fix it by hand and run again (nothing was changed)`;
+  if (parsed.hooks !== undefined) {
+    if (!isObject(parsed.hooks)) throw new Error(bad);
+    for (const groups of Object.values(parsed.hooks)) {
+      if (!Array.isArray(groups)) throw new Error(bad);
+    }
+  }
   return parsed;
 }
 
+// Writes via temp file + rename inside the real target's directory, so symlinked files stay links.
 function writeAtomic(path: string, content: string, mode?: number): void {
-  const tmp = `${path}.ngantor-tmp-${process.pid}`;
-  writeFileSync(tmp, content, mode === undefined ? undefined : { mode });
-  if (mode !== undefined) chmodSync(tmp, mode);
-  renameSync(tmp, path);
+  const target = existsSync(path) ? realpathSync(path) : path;
+  const fileMode = mode ?? (existsSync(target) ? statSync(target).mode & 0o777 : 0o644);
+  const tmp = `${target}.ngantor-tmp-${process.pid}`;
+  rmSync(tmp, { force: true });
+  const fd = openSync(tmp, "wx", fileMode);
+  try {
+    writeSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    chmodSync(tmp, fileMode);
+    renameSync(tmp, target);
+  } catch (err) {
+    unlinkSync(tmp);
+    throw err;
+  }
 }
 
 const serialize = (settings: Json) => `${JSON.stringify(settings, null, 2)}\n`;
@@ -157,11 +186,17 @@ export async function uninstall(opts: { home: string }): Promise<void> {
   const settings = readSettings(settingsPath);
   if (settings && isObject(settings.hooks)) {
     const hooks = stripNgantor(settings.hooks);
+    if (JSON.stringify(hooks) === JSON.stringify(settings.hooks))
+      return removeInstalledFiles(opts.home);
     const { hooks: _old, ...rest } = settings;
     const next: Json = Object.keys(hooks).length > 0 ? { ...rest, hooks } : rest;
     backupOnce(settingsPath);
     writeAtomic(settingsPath, serialize(next));
   }
-  rmSync(join(opts.home, ".ngantor", "hook.mjs"), { force: true });
-  rmSync(join(opts.home, ".ngantor", "config.json"), { force: true });
+  removeInstalledFiles(opts.home);
+}
+
+function removeInstalledFiles(home: string): void {
+  rmSync(join(home, ".ngantor", "hook.mjs"), { force: true });
+  rmSync(join(home, ".ngantor", "config.json"), { force: true });
 }

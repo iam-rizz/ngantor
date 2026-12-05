@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -163,5 +166,97 @@ describe("cli", () => {
     const u = run("uninstall");
     expect(u.status).toBe(0);
     expect(u.stdout).toMatch(/hook\.log/);
+  });
+});
+
+describe("fix round 1", () => {
+  const seed = (content: string) => {
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(settingsPath(), content);
+  };
+  const untouched = (content: string) => {
+    expect(readFileSync(settingsPath(), "utf8")).toBe(content);
+    expect(existsSync(`${settingsPath()}.ngantor-backup`)).toBe(false);
+    expect(existsSync(join(home, ".ngantor", "config.json"))).toBe(false);
+    expect(existsSync(join(home, ".ngantor", "hook.mjs"))).toBe(false);
+  };
+
+  it.each([
+    '{"hooks":[1]}',
+    '{"hooks":"x"}',
+    '{"hooks":{"Stop":"x"}}',
+    '{"hooks":{"Stop":{"a":1}}}',
+  ])("aborts without writing on malformed hooks %s", async (content) => {
+    seed(content);
+    await expect(install(opts())).rejects.toThrow(/nothing was changed/);
+    untouched(content);
+    await expect(uninstall({ home })).rejects.toThrow(/nothing was changed/);
+    untouched(content);
+  });
+
+  it("mixed group keeps the user command through install and uninstall", async () => {
+    const mixed = {
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              { type: "command", command: "echo hi" },
+              { type: "command", command: 'node "$HOME/.ngantor/hook.mjs"' },
+            ],
+          },
+        ],
+      },
+    };
+    seed(JSON.stringify(mixed));
+    await install(opts());
+    await uninstall({ home });
+    expect(readSettings()).toEqual({
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "echo hi" }] }] },
+    });
+  });
+
+  it("preserves settings.json mode", async () => {
+    seed("{}");
+    chmodSync(settingsPath(), 0o600);
+    await install(opts());
+    expect(statSync(settingsPath()).mode & 0o777).toBe(0o600);
+    await uninstall({ home });
+    expect(statSync(settingsPath()).mode & 0o777).toBe(0o600);
+  });
+
+  it("keeps a symlinked settings.json a symlink", async () => {
+    mkdirSync(join(home, ".claude"));
+    const real = join(home, "dotfiles-settings.json");
+    writeFileSync(real, '{"model":"opus"}');
+    symlinkSync(real, settingsPath());
+    await install(opts());
+    expect(lstatSync(settingsPath()).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(real, "utf8")).hooks.Stop).toBeDefined();
+    await uninstall({ home });
+    expect(lstatSync(settingsPath()).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(real, "utf8"))).toEqual({ model: "opus" });
+  });
+
+  it("uninstall with no ngantor entries neither rewrites nor backs up", async () => {
+    const content = '{"model":"opus","hooks":{"Stop":[]}}';
+    seed(content);
+    await uninstall({ home });
+    expect(readFileSync(settingsPath(), "utf8")).toBe(content);
+    expect(existsSync(`${settingsPath()}.ngantor-backup`)).toBe(false);
+  });
+
+  it("rejects urls with embedded credentials", async () => {
+    await expect(install({ ...opts(), url: "https://user:pw@hub.example.com" })).rejects.toThrow(
+      /credentials/,
+    );
+  });
+
+  it("replaces a stale config tmp file and keeps config 0600", async () => {
+    mkdirSync(join(home, ".ngantor"));
+    writeFileSync(join(home, ".ngantor", `config.json.ngantor-tmp-${process.pid}`), "x", {
+      mode: 0o644,
+    });
+    await install(opts());
+    expect(statSync(join(home, ".ngantor", "config.json")).mode & 0o777).toBe(0o600);
   });
 });
