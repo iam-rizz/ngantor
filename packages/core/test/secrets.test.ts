@@ -114,6 +114,7 @@ describe("maskSecrets", () => {
     ["def ghi", `curl -H "X-Api-Key: abc'def ghi" x`],
     ["ghi", '{"secret": "abc\\"def ghi"}'],
     ["def", "token='abc\\'def'"],
+    ["ghi", 'curl -H "X-Api-Key: abc\\"def ghi" x'],
     ["abc", "X-Auth-Token=Bearer abc"],
     ["abc", "TOKEN=bearer abc"],
   ])("does not leak past inner or escaped quotes: %s in %s", (secret, input) => {

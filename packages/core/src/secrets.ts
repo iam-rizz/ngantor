@@ -17,14 +17,9 @@ const hasSecretWord = (name: string): boolean => {
 
 const valueRe = new RegExp(VALUE, "y");
 
-// Scans from `i` while `keep` holds; each caller consumes what it scans, so masking stays linear.
-const scan = (s: string, i: number, keep: (c: string) => boolean): number => {
-  let j = i;
-  while (j < s.length && keep(s[j] as string)) j++;
-  return j;
-};
 const notEol = (c: string) => c !== "\n" && c !== "\r";
 
+// Every scan below is consumed by its caller, so masking stays linear.
 // Scans a quoted string from its opening quote; a backslash escapes the next character so JSON
 // `"abc\"def"` is read whole. Returns the index of the closing quote, or of the line end if unterminated.
 const scanQuoted = (s: string, start: number): number => {
@@ -50,7 +45,14 @@ function valueEnd(s: string, start: number, header: boolean, enclosing: string |
     return valueRe.exec(s) ? valueRe.lastIndex : close + 1;
   }
   AUTH_SCHEME.lastIndex = start;
-  if (header || AUTH_SCHEME.test(s)) return scan(s, start, (x) => x !== enclosing && notEol(x));
+  if (header || AUTH_SCHEME.test(s)) {
+    // Inside a double-quoted shell argument, \" is part of the value, not its end.
+    let j = start;
+    while (j < s.length && s[j] !== enclosing && notEol(s[j] as string)) {
+      j += enclosing === '"' && s[j] === "\\" ? 2 : 1;
+    }
+    return Math.min(j, s.length);
+  }
   valueRe.lastIndex = start;
   return valueRe.exec(s) ? valueRe.lastIndex : -1;
 }
