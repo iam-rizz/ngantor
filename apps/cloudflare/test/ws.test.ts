@@ -69,7 +69,12 @@ describe("public websocket", () => {
 
   it("new client receives snapshot", async () => {
     const c = await connect();
-    expect(await c.next()).toEqual({ v: 1, type: "snapshot", agents: expect.any(Array) });
+    expect(await c.next()).toEqual({
+      v: 1,
+      type: "snapshot",
+      mode: "public",
+      agents: expect.any(Array),
+    });
     c.ws.close();
   });
 

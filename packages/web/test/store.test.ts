@@ -16,7 +16,7 @@ describe("Store", () => {
   it("snapshot replaces all agents", () => {
     const s = new Store();
     s.apply({ v: 1, type: "upsert", agent: agent("old") });
-    s.apply({ v: 1, type: "snapshot", agents: [agent("a"), agent("b")] });
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [agent("a"), agent("b")] });
     expect([...s.agents.keys()]).toEqual(["a", "b"]);
   });
 
@@ -30,14 +30,14 @@ describe("Store", () => {
 
   it("leave removes", () => {
     const s = new Store();
-    s.apply({ v: 1, type: "snapshot", agents: [agent("a")] });
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [agent("a")] });
     s.apply({ v: 1, type: "leave", id: "a" });
     expect(s.agents.size).toBe(0);
   });
 
   it("ignores unknown message types and bad JSON", () => {
     const s = new Store();
-    s.apply({ v: 1, type: "snapshot", agents: [agent("a")] });
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [agent("a")] });
     const bad: unknown[] = [
       null,
       "x",
@@ -49,7 +49,7 @@ describe("Store", () => {
       { v: 1, type: "upsert", agent: {} },
       { v: 1, type: "upsert" },
       { v: 1, type: "leave" },
-      { v: 1, type: "snapshot", agents: "x" },
+      { v: 1, type: "snapshot", mode: "public", agents: "x" },
     ];
     for (const m of bad) expect(() => s.apply(m as ServerMessage)).not.toThrow();
     expect([...s.agents.keys()]).toEqual(["a"]);
@@ -59,7 +59,7 @@ describe("Store", () => {
     const s = new Store();
     const events: unknown[] = [];
     const off = s.subscribe((e) => events.push(e));
-    s.apply({ v: 1, type: "snapshot", agents: [] });
+    s.apply({ v: 1, type: "snapshot", mode: "public", agents: [] });
     s.apply({ v: 1, type: "upsert", agent: agent("a") });
     s.apply({ v: 1, type: "leave", id: "a" });
     off();
