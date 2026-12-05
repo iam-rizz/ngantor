@@ -1,7 +1,7 @@
 import type { PublicAgent, Status } from "@ngantor/core";
 
 // TODO(Rizz): set the real repository owner before release.
-export const REPO_URL = "https://github.com/rizz/ngantor";
+export const REPO_URL = "https://github.com/iam-rizz/ngantor";
 
 export const EMPTY_TEXT = "Kantor sepi. Belum ada agent yang bekerja.";
 

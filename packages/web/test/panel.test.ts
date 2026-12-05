@@ -69,7 +69,7 @@ describe("renderPanel", () => {
     const a = root.querySelector<HTMLAnchorElement>("a.badge");
     expect(a?.textContent).toBe("Made with Ngantor");
     expect(a?.getAttribute("href")).toBe(REPO_URL);
-    expect(REPO_URL).toMatch(/^https:\/\/github\.com\/[^/]+\/ngantor$/);
+    expect(REPO_URL).toMatch(/^https:\/\/github\.com\/iam-rizz\/ngantor$/);
   });
 
   it("shows the empty state when no agent is in the office", () => {
