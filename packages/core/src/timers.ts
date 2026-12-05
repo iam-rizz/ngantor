@@ -1,12 +1,16 @@
 import type { AgentState, Change, OfficeState } from "./office";
-import { removeAgentTree, returnFromMeeting, spotFor } from "./office";
+import { childrenOf, removeAgentTree, returnFromMeeting, spotFor } from "./office";
 
 export const IDLE_AFTER_MS = 300_000;
 export const LEAVE_AFTER_MS = 1_800_000;
 
 // Agents waiting on the user or in error stay visible as such; only the 30-minute leave applies to them.
-const canIdle = (a: AgentState) =>
-  a.status !== "idle" && a.status !== "waiting" && a.status !== "error";
+// A parent with assistants stays at the meeting table, so it never goes idle while it has children.
+const canIdle = (agents: Record<string, AgentState>, a: AgentState) =>
+  a.status !== "idle" &&
+  a.status !== "waiting" &&
+  a.status !== "error" &&
+  childrenOf(agents, a.id).length === 0;
 
 export function tick(state: OfficeState, now: number): { state: OfficeState; changes: Change[] } {
   let agents = state.agents;
@@ -32,7 +36,7 @@ export function tick(state: OfficeState, now: number): { state: OfficeState; cha
   }
 
   for (const a of Object.values(agents)) {
-    if (!canIdle(a) || now - a.lastEventAt < IDLE_AFTER_MS) continue;
+    if (!canIdle(agents, a) || now - a.lastEventAt < IDLE_AFTER_MS) continue;
     agents = {
       ...agents,
       [a.id]: {
@@ -53,7 +57,7 @@ export function tick(state: OfficeState, now: number): { state: OfficeState; cha
 export function nextDeadline(state: OfficeState): number | null {
   let earliest: number | null = null;
   for (const a of Object.values(state.agents)) {
-    const at = a.lastEventAt + (canIdle(a) ? IDLE_AFTER_MS : LEAVE_AFTER_MS);
+    const at = a.lastEventAt + (canIdle(state.agents, a) ? IDLE_AFTER_MS : LEAVE_AFTER_MS);
     if (earliest === null || at < earliest) earliest = at;
   }
   return earliest;

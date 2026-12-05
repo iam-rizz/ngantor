@@ -113,6 +113,16 @@ describe("timers", () => {
     });
   });
 
+  it("parent with active subagents does not go idle", () => {
+    const s = withChild();
+    const r = tick(s, IDLE_AFTER_MS);
+    expect(r.state.agents.p?.status).toBe("meeting");
+    expect(r.state.agents.c?.status).toBe("idle");
+    expect(tick(r.state, IDLE_AFTER_MS + 1).changes).toEqual([]);
+    expect(nextDeadline(r.state)).toBe(LEAVE_AFTER_MS);
+    expect(nextDeadline(s)).toBe(IDLE_AFTER_MS);
+  });
+
   it("nextDeadline returns earliest idle or leave time", () => {
     const s = run([
       [ev({ agentId: "a" }), 1000],
