@@ -20,9 +20,7 @@
     "prompt": "Read /home/user/project/a.txt and report its contents briefly. Do not modify any files.",
     "agentId": "a151f2f9ac96042ce",
     "agentType": "Explore",
-    "toolsUsed": [
-      "Read"
-    ],
+    "toolsUsed": ["Read"],
     "harnessNoteCount": 0,
     "harnessTailCount": 0,
     "adviceNotes": [],
