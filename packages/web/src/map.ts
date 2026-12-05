@@ -26,6 +26,7 @@ type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export const keyOf = ([x, y]: Tile): string => `${x},${y}`;
 
@@ -108,7 +109,7 @@ export function parseOfficeMap(json: unknown): OfficeMap {
 
   for (const o of spotsLayer.objects) {
     if (!isObj(o)) throw new MapError("a spot is not an object");
-    if (!isInt(o.x) || !isInt(o.y)) throw new MapError("a spot needs integer x/y");
+    if (!isNum(o.x) || !isNum(o.y)) throw new MapError("a spot needs finite numeric x/y");
     const tx = Math.floor(o.x / TILE_PX);
     const ty = Math.floor(o.y / TILE_PX);
     if (o.x < 0 || o.y < 0 || tx >= w || ty >= h) {

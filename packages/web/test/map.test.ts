@@ -123,6 +123,14 @@ describe("parseOfficeMap tiled compatibility and hardening", () => {
     }
   });
 
+  it("places an off-grid point on its tile", () => {
+    const m = raw();
+    const o = objectsOf(m)[0];
+    o.x = 40.7;
+    o.y = 72.3;
+    expect(parseOfficeMap(m).desks[0]).toEqual([2, 4]);
+  });
+
   it("rejects a door on a blocked tile", () => {
     const m = raw();
     const door = objectsOf(m).find((o: Json) => o.type === "door");
@@ -140,8 +148,8 @@ describe("parseOfficeMap tiled compatibility and hardening", () => {
     ["desk index 8", (m) => (objectsOf(m)[0].properties[0].value = 8)],
     ["desk index -1", (m) => (objectsOf(m)[0].properties[0].value = -1)],
     ["desk index 1.5", (m) => (objectsOf(m)[0].properties[0].value = 1.5)],
-    ["fractional x", (m) => (objectsOf(m)[0].x = 40.5)],
-    ["fractional y", (m) => (objectsOf(m)[0].y = 72.25)],
+    ["non-finite x", (m) => (objectsOf(m)[0].x = null)],
+    ["string y", (m) => (objectsOf(m)[0].y = "72")],
     ["negative x", (m) => (objectsOf(m)[0].x = -8)],
     ["negative y", (m) => (objectsOf(m)[0].y = -8)],
     ["negative gid", (m) => (floorOf(m).data[0] = -1)],
