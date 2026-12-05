@@ -1,3 +1,11 @@
 export * from "./auth";
 export * from "./event";
+export type { AgentState, Change, OfficeState, Spot, Status } from "./office";
+export {
+  applyEvent,
+  DESK_COUNT,
+  emptyOffice,
+  MAX_AGENTS,
+  RECENT_LIMIT,
+} from "./office";
 export * from "./ratelimit";
