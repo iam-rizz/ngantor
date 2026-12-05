@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { connect, defaultWsUrl } from "../src/client";
+import { Store } from "../src/store";
+
+class FakeWS {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static instances: FakeWS[] = [];
+  readyState = 0;
+  listeners = new Map<string, ((e: unknown) => void)[]>();
+  constructor(public url: string) {
+    FakeWS.instances.push(this);
+  }
+  addEventListener(t: string, fn: (e: unknown) => void) {
+    this.listeners.set(t, [...(this.listeners.get(t) ?? []), fn]);
+  }
+  removeEventListener(t: string, fn: (e: unknown) => void) {
+    this.listeners.set(
+      t,
+      (this.listeners.get(t) ?? []).filter((f) => f !== fn),
+    );
+  }
+  emit(t: string, e: unknown = {}) {
+    for (const f of this.listeners.get(t) ?? []) f(e);
+  }
+  open() {
+    this.readyState = 1;
+    this.emit("open");
+  }
+  drop() {
+    this.readyState = 3;
+    this.emit("close");
+  }
+  close() {
+    this.readyState = 3;
+  }
+}
+
+function setup(random = () => 0.5) {
+  FakeWS.instances = [];
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let next = 1;
+  const statuses: string[] = [];
+  const doc = document.implementation.createHTMLDocument("t");
+  const store = new Store();
+  const handle = connect({
+    url: "ws://x/ws",
+    store,
+    onStatus: (s) => statuses.push(s),
+    WebSocketImpl: FakeWS as unknown as typeof WebSocket,
+    setTimeout: ((fn: () => void, ms: number) => {
+      timers.set(next, { fn, ms });
+      return next++;
+    }) as unknown as typeof setTimeout,
+    clearTimeout: ((id: number) => {
+      timers.delete(id);
+    }) as unknown as typeof clearTimeout,
+    doc,
+    random,
+  });
+  const pending = () => [...timers.values()];
+  const fire = () => {
+    const [id, t] = [...timers.entries()][0] as [number, { fn: () => void }];
+    timers.delete(id);
+    t.fn();
+  };
+  const last = () => FakeWS.instances[FakeWS.instances.length - 1] as FakeWS;
+  return { store, handle, statuses, doc, pending, fire, last, timers };
+}
+
+describe("defaultWsUrl", () => {
+  it("maps https to wss and http to ws", () => {
+    expect(defaultWsUrl({ protocol: "https:", host: "a.dev" } as Location)).toBe("wss://a.dev/ws");
+    expect(defaultWsUrl({ protocol: "http:", host: "localhost:5173" } as Location)).toBe(
+      "ws://localhost:5173/ws",
+    );
+  });
+});
+
+describe("connect", () => {
+  it("applies messages and reports status", () => {
+    const t = setup();
+    expect(t.statuses).toEqual(["connecting"]);
+    t.last().open();
+    expect(t.statuses).toEqual(["connecting", "open"]);
+    t.last().emit("message", {
+      data: JSON.stringify({ v: 1, type: "leave", id: "zz" }),
+    });
+    t.last().emit("message", { data: "{not json" });
+    expect(t.store.agents.size).toBe(0);
+  });
+
+  it("reconnects with exponential backoff capped at 30 s", () => {
+    const t = setup(() => 0.5); // jitter factor exactly 1
+    const delays: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      t.last().drop();
+      const p = t.pending();
+      expect(p).toHaveLength(1);
+      delays.push((p[0] as { ms: number }).ms);
+      t.fire();
+    }
+    expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+    expect(FakeWS.instances).toHaveLength(9);
+  });
+
+  it("applies +-20% jitter", () => {
+    const lo = setup(() => 0);
+    lo.last().drop();
+    expect(lo.pending()[0]?.ms).toBe(800);
+    const hi = setup(() => 1);
+    hi.last().drop();
+    expect(hi.pending()[0]?.ms).toBe(1200);
+  });
+
+  it("resets backoff to 1 s after a successful open", () => {
+    const t = setup();
+    t.last().drop();
+    t.fire();
+    t.last().drop();
+    t.fire();
+    t.last().open();
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(1000);
+  });
+
+  it("reports reconnecting status on close", () => {
+    const t = setup();
+    t.last().open();
+    t.last().drop();
+    expect(t.statuses.at(-1)).toBe("reconnecting");
+    t.fire();
+    expect(t.statuses.at(-1)).toBe("connecting");
+  });
+
+  it("reconnects immediately on visibilitychange", () => {
+    const t = setup();
+    for (let i = 0; i < 5; i++) {
+      t.last().drop();
+      t.fire();
+    }
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(30000);
+    const before = FakeWS.instances.length;
+    Object.defineProperty(t.doc, "visibilityState", { value: "visible", configurable: true });
+    t.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(before + 1);
+    expect(t.pending()).toHaveLength(0);
+  });
+
+  it("does not open a second socket on visibilitychange while connecting or open", () => {
+    const t = setup();
+    Object.defineProperty(t.doc, "visibilityState", { value: "visible", configurable: true });
+    t.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(1);
+    t.last().open();
+    t.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it("close() stops reconnecting and removes listeners", () => {
+    const t = setup();
+    t.last().open();
+    t.handle.close();
+    t.last().drop();
+    expect(t.pending()).toHaveLength(0);
+    Object.defineProperty(t.doc, "visibilityState", { value: "visible", configurable: true });
+    t.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(1);
+  });
+});
