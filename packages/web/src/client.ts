@@ -12,11 +12,15 @@ export interface ConnectOptions {
   clearTimeout?: typeof clearTimeout;
   doc?: Document;
   random?: () => number;
+  now?: () => number;
+  // Called on close 4001 so the owner can drop stale detail state (e.g. store.reset()).
+  onSessionExpired?: () => void;
 }
 
 const BASE_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30_000;
 const JITTER = 0.2;
+const SESSION_EXPIRED_LOOP_MS = 5000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
@@ -38,6 +42,8 @@ export function connect(opts: ConnectOptions): Connection {
   const clearT = opts.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
   const doc = opts.doc ?? globalThis.document;
   const random = opts.random ?? Math.random;
+  const now = opts.now ?? Date.now;
+  let lastExpiredAt = Number.NEGATIVE_INFINITY;
 
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -87,8 +93,17 @@ export function connect(opts: ConnectOptions): Connection {
     ws.addEventListener("close", (e) => {
       if (ws !== socket || closed) return;
       if ((e as CloseEvent).code === CLOSE_SESSION_EXPIRED) {
-        delay = BASE_DELAY_MS;
-        open();
+        opts.onSessionExpired?.();
+        const t = now();
+        const looping = t - lastExpiredAt < SESSION_EXPIRED_LOOP_MS;
+        lastExpiredAt = t;
+        // A repeat within seconds means reopening is not fixing it: back off normally.
+        if (looping) {
+          scheduleReconnect();
+        } else {
+          delay = BASE_DELAY_MS;
+          open();
+        }
         return;
       }
       scheduleReconnect();

@@ -192,4 +192,47 @@ describe("Store", () => {
     } as unknown as ServerMessage);
     expect(s.feed).toHaveLength(1);
   });
+
+  it("a public upsert is stored without detail or source fields", () => {
+    const s = new Store();
+    const leaky = { ...agent("a"), source: "claude-code", detail: { tool: "Edit" } };
+    s.apply({ v: 1, type: "upsert", agent: leaky } as unknown as ServerMessage);
+    expect(s.agents.get("a")).toEqual(agent("a"));
+  });
+
+  it("drops upserts and snapshot agents without string name or since", () => {
+    const s = new Store();
+    const { name: _n, ...noName } = agent("a");
+    const { since: _s, ...noSince } = agent("b");
+    s.apply({ v: 1, type: "upsert", agent: noName } as unknown as ServerMessage);
+    s.apply({ v: 1, type: "upsert", agent: noSince } as unknown as ServerMessage);
+    s.apply({
+      v: 1,
+      type: "snapshot",
+      mode: "public",
+      agents: [noName, agent("c")],
+    } as unknown as ServerMessage);
+    expect([...s.agents.keys()]).toEqual(["c"]);
+    expect(s.feed).toEqual([]);
+  });
+
+  it("the first public upsert of an unknown agent adds a feed item", () => {
+    const s = new Store();
+    s.apply({ v: 1, type: "upsert", agent: { ...agent("a", "Ana"), status: "arrived" } });
+    expect(s.feed).toHaveLength(1);
+    expect(s.feed[0]).toMatchObject({ agentId: "a", name: "Ana", text: "baru datang" });
+  });
+
+  it("reset() returns to an empty public state and notifies", () => {
+    const s = new Store();
+    s.apply(detailSnap([act(1)]));
+    const events: unknown[] = [];
+    s.subscribe((e) => events.push(e));
+    s.reset();
+    expect(s.mode).toBe("public");
+    expect(s.user).toBeNull();
+    expect(s.feed).toEqual([]);
+    expect(s.agents.size).toBe(0);
+    expect(events).toEqual([{ type: "snapshot" }]);
+  });
 });

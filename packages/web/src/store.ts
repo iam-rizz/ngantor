@@ -29,7 +29,13 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 function isAgent(x: unknown): x is PublicAgent {
-  return isRecord(x) && typeof x.id === "string" && x.id !== "";
+  return (
+    isRecord(x) &&
+    typeof x.id === "string" &&
+    x.id !== "" &&
+    typeof x.name === "string" &&
+    typeof x.since === "string"
+  );
 }
 
 function isActivity(x: unknown): x is ActivityItem {
@@ -105,17 +111,18 @@ export class Store {
       this.emit({ type: "snapshot" });
     } else if (m.type === "upsert" && isAgent(m.agent)) {
       const prev = this.agents.get(m.agent.id);
-      if (this.mode === "public" && prev?.status !== m.agent.status) {
+      const agent = this.mode === "public" ? toPublic(m.agent) : m.agent;
+      if (this.mode === "public" && prev?.status !== agent.status) {
         this.pushFeed({
-          at: m.agent.since,
-          agentId: m.agent.id,
-          name: m.agent.name,
-          ...(m.agent.project !== undefined ? { project: m.agent.project } : {}),
-          text: STATUS_LABEL[safeStatus(m.agent.status)].toLowerCase(),
+          at: agent.since,
+          agentId: agent.id,
+          name: agent.name,
+          ...(agent.project !== undefined ? { project: agent.project } : {}),
+          text: STATUS_LABEL[safeStatus(agent.status)].toLowerCase(),
         });
       }
-      this.agents.set(m.agent.id, m.agent);
-      this.emit({ type: "upsert", id: m.agent.id });
+      this.agents.set(agent.id, agent);
+      this.emit({ type: "upsert", id: agent.id });
     } else if (m.type === "leave" && typeof m.id === "string") {
       this.agents.delete(m.id);
       this.emit({ type: "leave", id: m.id });
@@ -123,6 +130,15 @@ export class Store {
       this.pushFeed(toFeedItem(m.item));
       this.emit({ type: "activity" });
     }
+  }
+
+  // Drops all detail state (e.g. the session expired) until the next snapshot arrives.
+  reset(): void {
+    this.mode = "public";
+    this.user = null;
+    this.feed = [];
+    this.agents = new Map();
+    this.emit({ type: "snapshot" });
   }
 
   private pushFeed(item: FeedItem): void {

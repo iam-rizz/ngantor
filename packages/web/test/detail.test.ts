@@ -46,6 +46,11 @@ describe("describeDetail", () => {
     const long = describeDetail({ note: "x".repeat(500) });
     expect(long).toHaveLength(160);
     expect(long.endsWith("…")).toBe(true);
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(describeDetail({ c: circular, n: 10n })).toBe(
+      "c: [unserializable] · n: [unserializable]",
+    );
     expect(describeDetail({ a: { b: { c: 1 } }, d: [{ e: 1 }], f: null })).not.toContain(
       "[object Object]",
     );

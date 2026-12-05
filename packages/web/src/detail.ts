@@ -2,6 +2,7 @@ import type { ActivityItem, DetailAgent, PublicAgent } from "@ngantor/core";
 import { STATUS_LABEL, safeStatus } from "./labels";
 
 const MAX_LEN = 160;
+const UNSERIALIZABLE = "[unserializable]";
 const SEPARATOR = " · ";
 
 function isRecord(x: unknown): x is Record<string, unknown> {
@@ -15,7 +16,12 @@ function truncate(s: string): string {
 function stringify(v: unknown): string {
   if (typeof v === "string") return v;
   // Objects and arrays must never fall through to String(): that yields "[object Object]".
-  return JSON.stringify(v) ?? String(v);
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    // Circular structures and BigInt make JSON.stringify throw; the feed must keep rendering.
+    return UNSERIALIZABLE;
+  }
 }
 
 export function describeDetail(detail: Record<string, unknown> | undefined): string {

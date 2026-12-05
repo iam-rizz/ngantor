@@ -43,13 +43,14 @@ class FakeWS {
   }
 }
 
-function setup(random = () => 0.5, failNext = 0) {
+function setup(random = () => 0.5, failNext = 0, clock = { t: 0 }) {
   FakeWS.instances = [];
   FakeWS.failNext = failNext;
   const timers = new Map<number, { fn: () => void; ms: number }>();
   let next = 1;
   const statuses: string[] = [];
   const doc = document.implementation.createHTMLDocument("t");
+  const expired = { count: 0 };
   const store = new Store();
   const handle = connect({
     url: "ws://x/ws",
@@ -65,6 +66,10 @@ function setup(random = () => 0.5, failNext = 0) {
     }) as unknown as typeof clearTimeout,
     doc,
     random,
+    now: () => clock.t,
+    onSessionExpired: () => {
+      expired.count++;
+    },
   });
   const pending = () => [...timers.values()];
   const fire = () => {
@@ -73,7 +78,7 @@ function setup(random = () => 0.5, failNext = 0) {
     t.fn();
   };
   const last = () => FakeWS.instances[FakeWS.instances.length - 1] as FakeWS;
-  return { store, handle, statuses, doc, pending, fire, last, timers };
+  return { store, handle, statuses, doc, pending, fire, last, timers, expired, clock };
 }
 
 describe("defaultWsUrl", () => {
@@ -228,5 +233,22 @@ describe("connect", () => {
     t.handle.close();
     t.handle.reconnect();
     expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it("calls onSessionExpired on 4001 and falls back to backoff on a repeat within 5 s", () => {
+    const t = setup();
+    t.last().drop(4001);
+    expect(t.expired.count).toBe(1);
+    expect(FakeWS.instances).toHaveLength(2);
+    t.clock.t = 4000;
+    t.last().drop(4001);
+    expect(t.expired.count).toBe(2);
+    expect(FakeWS.instances).toHaveLength(2);
+    expect(t.pending()).toHaveLength(1);
+    expect(t.statuses.at(-1)).toBe("reconnecting");
+    t.fire();
+    t.clock.t = 20000;
+    t.last().drop(4001);
+    expect(FakeWS.instances).toHaveLength(4);
   });
 });

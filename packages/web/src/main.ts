@@ -52,6 +52,7 @@ render();
 connect({
   url: defaultWsUrl(location),
   store,
+  onSessionExpired: () => store.reset(),
   onStatus: (status) => {
     live.dataset.state = status;
     // "connecting" follows "reconnecting" on every retry, so only "open" clears the banner.
