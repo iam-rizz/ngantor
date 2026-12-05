@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { maskSecrets } from "../src/secrets";
+
+describe("maskSecrets", () => {
+  it.each([
+    ["sk-ant-abc123DEF456ghi789", "key sk-ant-abc123DEF456ghi789 end"],
+    ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", "token ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+    ["github_pat_11ABCDEFG0abcdefghij_klmnop", "x github_pat_11ABCDEFG0abcdefghij_klmnop"],
+    ["xoxb-1234567890-abcdefghij", "slack xoxb-1234567890-abcdefghij"],
+    ["AKIAIOSFODNN7EXAMPLE", "aws AKIAIOSFODNN7EXAMPLE"],
+    ["foo", "API_KEY=foo run"],
+    ["foo", "GITHUB_TOKEN=foo"],
+    ["x y", 'DB_PASSWORD="x y" next'],
+    ["foo", "MY_SECRET=foo"],
+    ["abc", "curl -H 'Authorization: Bearer abc' url"],
+    ["abc", 'curl -H "Authorization: token abc" url'],
+  ])("masks %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
+  it("keeps surrounding text", () => {
+    expect(maskSecrets("API_KEY=foo run")).toBe("API_KEY=*** run");
+    expect(maskSecrets('DB_PASSWORD="x y" next')).toBe("DB_PASSWORD=*** next");
+  });
+
+  it("leaves plain text unchanged", () => {
+    const s = "ls -la src/index.ts && echo hello sk-short key=1";
+    expect(maskSecrets(s)).toBe(s);
+  });
+});
