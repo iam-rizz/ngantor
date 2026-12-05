@@ -83,4 +83,12 @@ for (const route of ["claude-code", "generic"] as const) {
   });
 }
 
+app.get("/ws", (c) => {
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+    return Response.json({ error: "upgrade_required" }, { status: 426 });
+  }
+  const stub = c.env.OFFICE.get(c.env.OFFICE.idFromName(OFFICE_NAME));
+  return stub.fetch(c.req.raw);
+});
+
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;

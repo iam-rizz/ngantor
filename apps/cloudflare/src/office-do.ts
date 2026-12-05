@@ -1,14 +1,23 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   applyEvent,
+  type Change,
   emptyOffice,
   type NgantorEvent,
+  nextDeadline,
   type OfficeState,
+  type PublicLabels,
+  publicMessages,
+  publicSnapshot,
   RateLimiter,
+  type ServerMessage,
+  tick,
 } from "@ngantor/core";
 
 const STATE_KEY = "state";
 const EVENTS_PER_SECOND = 20;
+const PUBLIC_TAG = "public";
+const WS_CLOSE_GOING_AWAY = 1001;
 
 export class Office extends DurableObject<Env> {
   private state: OfficeState = emptyOffice();
@@ -24,13 +33,79 @@ export class Office extends DurableObject<Env> {
     });
   }
 
+  private get labels(): PublicLabels {
+    return this.env.NGANTOR_PUBLIC_LABELS === "generic" ? "generic" : "project";
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return Response.json({ error: "upgrade_required" }, { status: 426 });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server, [PUBLIC_TAG]);
+    this.safeSend(server, publicSnapshot(this.state, this.labels));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Public clients are read-only; anything they send is dropped.
+  webSocketMessage(_ws: WebSocket, _message: string | ArrayBuffer): void {}
+
+  webSocketClose(ws: WebSocket, code: number): void {
+    // 1005/1006 are reserved and cannot be sent back in a close frame.
+    const reply = code === 1005 || code === 1006 ? WS_CLOSE_GOING_AWAY : code;
+    try {
+      ws.close(reply);
+    } catch (err) {
+      console.warn("websocket close failed", err);
+    }
+  }
+
+  webSocketError(ws: WebSocket, err: unknown): void {
+    console.warn("websocket error", err);
+    try {
+      ws.close(WS_CLOSE_GOING_AWAY);
+    } catch {
+      // Already closed; nothing left to clean up.
+    }
+  }
+
   async ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited"> {
     if (!this.limiter.allow(credId)) return "rate_limited";
     const { state, changes } = applyEvent(this.state, ev, Date.now());
-    if (changes.length > 0) {
-      await this.ctx.storage.put(STATE_KEY, state);
-      this.state = state;
-    }
+    if (changes.length > 0) await this.commit(state, changes);
+    await this.reschedule();
     return "ok";
+  }
+
+  async alarm(): Promise<void> {
+    const { state, changes } = tick(this.state, Date.now());
+    if (changes.length > 0) await this.commit(state, changes);
+    await this.reschedule();
+  }
+
+  // Memory only changes after the put succeeds, so a failed write never leaks unsaved state to clients.
+  private async commit(state: OfficeState, changes: Change[]): Promise<void> {
+    await this.ctx.storage.put(STATE_KEY, state);
+    this.state = state;
+    for (const msg of publicMessages(state, changes, this.labels)) this.broadcast(msg);
+  }
+
+  private async reschedule(): Promise<void> {
+    const deadline = nextDeadline(this.state);
+    if (deadline === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(deadline);
+  }
+
+  private broadcast(msg: ServerMessage): void {
+    for (const ws of this.ctx.getWebSockets(PUBLIC_TAG)) this.safeSend(ws, msg);
+  }
+
+  private safeSend(ws: WebSocket, msg: ServerMessage): void {
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch (err) {
+      console.warn("websocket send failed", err);
+    }
   }
 }
