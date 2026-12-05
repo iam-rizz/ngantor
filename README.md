@@ -12,7 +12,7 @@ It is open source (MIT) and self-hostable. Version 0.1a ships a Cloudflare hub (
 
 - **The public view shows status only.** Visitors see who is in the office and what kind of activity they are doing (coding, research, waiting...), plus a name and an optional project label.
 - **`detail` never reaches a public client.** Events may carry a `detail` object (tool name, target, exit code). The hub validates and stores it, but filtering happens on the server, in `packages/core`, before anything is sent over the WebSocket. An end-to-end test records every WebSocket frame and fails if a detail marker shows up.
-- **The adapter masks secrets** before it sends anything, and `NGANTOR_DETAIL=none` stops it from sending detail at all.
+- **The adapter masks secrets** before it sends anything: known token formats, `NAME=value` and `Name: value` pairs whose name looks secret, `--token`-style flags, `Authorization` headers, and passwords in URLs. Masking is best-effort pattern matching. A value that only appears on the next line, for example in a YAML block, can get through, so use `NGANTOR_DETAIL=none` if your commands carry secrets in unusual shapes. `none` stops the adapter from sending detail at all.
 - **0.1a has no login**, so no one can see detail yet. Detail is accepted and kept so that 0.1b only has to add an authenticated channel.
 
 ## Quick start
@@ -41,6 +41,10 @@ These steps use the repository checkout. Package names below are what the packag
    ```
 
    Until the package is published, build it (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
+
+   The installer copies the hook to `~/.ngantor/hook.mjs`, writes `~/.ngantor/config.json` (mode 0600), and adds hook entries to `~/.claude/settings.json`. The first install saves the old file as `settings.json.ngantor-backup`. Your own hooks are left alone. The hook runs the Node binary that ran the installer; if that binary disappears (for example after an nvm upgrade), it falls back to `node` on your `PATH`.
+
+   To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
