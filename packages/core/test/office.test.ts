@@ -270,13 +270,24 @@ describe("applyEvent", () => {
     expect(s.recent[49]?.detail).toEqual({ i: 59 });
   });
 
-  it("ordinals are not reused", () => {
+  it("ordinals are not reused while an agent with that name remains", () => {
+    let s = run([
+      [start("a"), 1],
+      [start("b"), 2],
+    ]);
+    s = applyEvent(s, ev({ agentId: "a", kind: "session.end" }), 3).state;
+    s = applyEvent(s, start("c"), 4).state;
+    expect(s.agents.c?.ordinal).toBe(3);
+    s = applyEvent(s, { ...start("d"), label: { name: "Hermes" } }, 5).state;
+    expect(s.agents.d?.ordinal).toBe(1);
+  });
+
+  it("ordinal numbering restarts when the last agent with that name leaves", () => {
     let s = run([[start("a"), 1]]);
     s = applyEvent(s, ev({ agentId: "a", kind: "session.end" }), 2).state;
+    expect(s.ordinals).toEqual({});
     s = applyEvent(s, start("b"), 3).state;
-    expect(s.agents.b?.ordinal).toBe(2);
-    s = applyEvent(s, { ...start("c"), label: { name: "Hermes" } }, 4).state;
-    expect(s.agents.c?.ordinal).toBe(1);
+    expect(s.agents.b?.ordinal).toBe(1);
   });
 
   it("applyEvent does not mutate input state", () => {
@@ -403,6 +414,79 @@ describe("applyEvent", () => {
       { type: "upsert", id: "p" },
     ]);
     expect(r.state.agents.p).toMatchObject({ status: "active", spot: "desk", desk: 0 });
+  });
+});
+
+describe("orphan and evicted children", () => {
+  const child = (over: Partial<NgantorEvent> = {}) =>
+    ev({ agentId: "c", parentId: "p", label: { name: "Asisten · X" }, ...over });
+
+  it("child event before subagent.start creates assistant under parent", () => {
+    const s = run([[start("p"), 1]]);
+    const r = applyEvent(s, child({ activity: "coding" }), 2);
+    expect(r.state.agents.c).toMatchObject({
+      parentId: "p",
+      desk: null,
+      spot: "meeting",
+    });
+    expect(r.state.agents.p).toMatchObject({ status: "meeting", spot: "meeting" });
+    expect(r.changes).toEqual([
+      { type: "upsert", id: "p" },
+      { type: "upsert", id: "c" },
+    ]);
+  });
+
+  it("child event with unknown parent creates the parent too", () => {
+    const r = applyEvent(emptyOffice(), child(), 1);
+    expect(r.state.agents.p).toMatchObject({ parentId: null, status: "meeting" });
+    expect(r.state.agents.c?.parentId).toBe("p");
+  });
+
+  it("evicted child active again returns as assistant", () => {
+    let s = run([
+      [start("p"), 1],
+      [child({ kind: "subagent.start" }), 2],
+    ]);
+    s = applyEvent(s, ev({ agentId: "c", parentId: "p", kind: "session.end" }), 3).state;
+    expect(s.agents.c).toBeUndefined();
+    s = applyEvent(s, child({ activity: "tool" }), 4).state;
+    expect(s.agents.c).toMatchObject({ parentId: "p", desk: null, spot: "meeting" });
+    expect(s.agents.p?.status).toBe("meeting");
+  });
+
+  it("subagent.end removes orphan child", () => {
+    let s = run([[start("p"), 1]]);
+    s = applyEvent(s, child({ activity: "coding" }), 2).state;
+    const r = applyEvent(s, child({ kind: "subagent.end" }), 3);
+    expect(r.state.agents.c).toBeUndefined();
+    expect(r.state.agents.p).toMatchObject({ status: "active", spot: "desk" });
+  });
+
+  it("subagent.end and session.end remove a child stored without parentId", () => {
+    for (const kind of ["subagent.end", "session.end"] as const) {
+      const s = run([
+        [start("p"), 1],
+        [ev({ agentId: "c", label: { name: "Asisten · X" } }), 2],
+      ]);
+      const r = applyEvent(s, child({ kind }), 3);
+      expect(r.state.agents.c).toBeUndefined();
+      expect(r.state.agents.p).toBeDefined();
+    }
+  });
+
+  it("child evicted under a waiting parent keeps parent waiting", () => {
+    let s = run([
+      [start("p"), 1],
+      [child({ kind: "subagent.start" }), 2],
+      [ev({ agentId: "p", kind: "waiting" }), 3],
+    ]);
+    for (let i = 0; i < 6; i++) s = applyEvent(s, start(`f${i}`), 4 + i).state;
+    expect(Object.keys(s.agents)).toHaveLength(8);
+    // The child is the only agent that is neither protected nor a parent, so it is evicted.
+    const r = applyEvent(s, start("n"), 100);
+    expect(r.state.agents.c).toBeUndefined();
+    expect(r.state.agents.p).toMatchObject({ status: "waiting", spot: "desk" });
+    expect(r.state.agents.n).toBeDefined();
   });
 });
 

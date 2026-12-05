@@ -219,10 +219,47 @@ export function applyEvent(
     return b as Omit<AgentState, "ordinal" | "desk" | "spot">;
   };
 
+  // Creates or refreshes a child under ev.parentId (creating the parent when unknown). Shared by
+  // subagent.start and by any event from an unknown agent that claims a parent.
+  const admitChild = (): boolean => {
+    const parentId = ev.parentId;
+    if (parentId === null || parentId === id) return false;
+    const needed = (d.agents[parentId] ? 0 : 1) + (d.agents[id] ? 0 : 1);
+    if (!makeRoom(d, needed, parentId, now)) return false;
+    const parent = d.agents[parentId];
+    if (!parent) {
+      // Parent unknown: the adapter's label belongs to the child, so use a generic parent label.
+      const label: AgentState["label"] = { name: "Claude" };
+      if (ev.label.project) label.project = ev.label.project;
+      admit(d, baseFor(parentId, null, label), "meeting", now);
+    } else {
+      d.agents[parentId] = setStatus(parent, "meeting", now, null);
+    }
+    d.changes.push({ type: "upsert", id: parentId });
+    const existing = d.agents[id];
+    if (existing) {
+      d.agents[id] = setStatus(existing, "meeting", now, ev);
+    } else {
+      const status = statusFromEvent(ev);
+      d.agents[id] = {
+        ...baseFor(id, parentId, ev.label),
+        ordinal: nextOrdinal(d, ev.label.name),
+        status,
+        spot: "meeting",
+        desk: null,
+        statusSince: now,
+      };
+      if (ev.detail) d.agents[id].detail = ev.detail;
+    }
+    d.changes.push({ type: "upsert", id });
+    return true;
+  };
+
+  // The event's parentId is a fallback for children stored without one.
   const endChild = (childId: string): boolean => {
     const child = d.agents[childId];
-    if (!child || child.parentId === null) return false;
-    const parentId = child.parentId;
+    const parentId = child ? (child.parentId ?? ev.parentId) : null;
+    if (!child || parentId === null) return false;
     d.agents = removeAgentTree(d.agents, childId).agents;
     d.changes.push({ type: "leave", id: childId });
     const returned = returnFromMeeting(d.agents, parentId, now);
@@ -235,7 +272,7 @@ export function applyEvent(
 
   switch (ev.kind) {
     case "session.end": {
-      if (d.agents[id]?.parentId != null) {
+      if (d.agents[id] && (d.agents[id].parentId ?? ev.parentId) !== null) {
         if (!endChild(id)) return ignore;
         break;
       }
@@ -246,35 +283,7 @@ export function applyEvent(
       break;
     }
     case "subagent.start": {
-      const parentId = ev.parentId;
-      if (parentId === null) return ignore;
-      const needed = (d.agents[parentId] ? 0 : 1) + (d.agents[id] ? 0 : 1);
-      if (!makeRoom(d, needed, parentId, now)) return ignore;
-      const parent = d.agents[parentId];
-      if (!parent) {
-        // Parent unknown: the adapter's label belongs to the child, so use a generic parent label.
-        const label: AgentState["label"] = { name: "Claude" };
-        if (ev.label.project) label.project = ev.label.project;
-        admit(d, baseFor(parentId, null, label), "meeting", now);
-      } else {
-        d.agents[parentId] = setStatus(parent, "meeting", now, null);
-      }
-      d.changes.push({ type: "upsert", id: parentId });
-      const existing = d.agents[id];
-      if (existing) {
-        d.agents[id] = setStatus(existing, "meeting", now, ev);
-      } else {
-        d.agents[id] = {
-          ...baseFor(id, parentId, ev.label),
-          ordinal: nextOrdinal(d, ev.label.name),
-          status: "meeting",
-          spot: "meeting",
-          desk: null,
-          statusSince: now,
-        };
-        if (ev.detail) d.agents[id].detail = ev.detail;
-      }
-      d.changes.push({ type: "upsert", id });
+      if (!admitChild()) return ignore;
       break;
     }
     case "subagent.end": {
@@ -286,6 +295,9 @@ export function applyEvent(
       const existing = d.agents[id];
       if (existing) {
         d.agents[id] = setStatus(existing, status, now, ev);
+      } else if (ev.parentId !== null) {
+        if (!admitChild()) return ignore;
+        break;
       } else {
         if (!makeRoom(d, 1, null, now)) return ignore;
         admit(d, baseFor(id, null, ev.label), status, now);
@@ -295,6 +307,11 @@ export function applyEvent(
     }
   }
 
+  // Numbering restarts once the last agent with a name has left; it stays stable while any remains.
+  const live = new Set(Object.values(d.agents).map((a) => a.label.name));
+  const ordinals = Object.fromEntries(
+    Object.entries(d.ordinals).filter(([name]) => live.has(name)),
+  );
   const recent = [...state.recent, ev].slice(-RECENT_LIMIT);
-  return { state: { agents: d.agents, ordinals: d.ordinals, recent }, changes: d.changes };
+  return { state: { agents: d.agents, ordinals, recent }, changes: d.changes };
 }
