@@ -3,6 +3,9 @@ import {
   applyEvent,
   type Change,
   clearLoginFailures,
+  type DetailMessage,
+  detailMessages,
+  detailSnapshot,
   emptyOffice,
   type LoginFailures,
   loginLocked,
@@ -16,13 +19,21 @@ import {
   recordLoginFailure,
   type ServerMessage,
   tick,
+  toActivityItem,
 } from "@ngantor/core";
 
 const STATE_KEY = "state";
 const LOGIN_FAILURES_KEY = "login-failures";
 const EVENTS_PER_SECOND = 20;
 const PUBLIC_TAG = "public";
+const DETAIL_TAG = "detail";
 const WS_CLOSE_GOING_AWAY = 1001;
+const WS_CLOSE_SESSION_EXPIRED = 4001;
+
+interface DetailAttachment {
+  user: string;
+  exp: number;
+}
 
 export class Office extends DurableObject<Env> {
   private state: OfficeState = emptyOffice();
@@ -52,8 +63,22 @@ export class Office extends DurableObject<Env> {
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    this.ctx.acceptWebSocket(server, [PUBLIC_TAG]);
-    this.safeSend(server, publicSnapshot(this.state, this.labels));
+    // Headers come from the Worker, which strips client-supplied x-ngantor-* before setting them.
+    const user = request.headers.get("x-ngantor-user");
+    const exp = Number(request.headers.get("x-ngantor-session-exp"));
+    if (request.headers.get("x-ngantor-channel") === DETAIL_TAG && user && Number.isFinite(exp)) {
+      const attachment: DetailAttachment = { user, exp };
+      this.ctx.acceptWebSocket(server, [DETAIL_TAG]);
+      server.serializeAttachment(attachment);
+      if (Date.now() >= exp) {
+        this.closeExpired(server);
+      } else {
+        this.safeSend(server, detailSnapshot(this.state, user));
+      }
+    } else {
+      this.ctx.acceptWebSocket(server, [PUBLIC_TAG]);
+      this.safeSend(server, publicSnapshot(this.state, this.labels));
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -81,8 +106,15 @@ export class Office extends DurableObject<Env> {
 
   async ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited"> {
     if (!this.limiter.allow(credId)) return "rate_limited";
-    const { state, changes } = applyEvent(this.state, ev, Date.now());
+    const prev = this.state;
+    const { state, changes } = applyEvent(prev, ev, Date.now());
     if (changes.length > 0) await this.commit(state, changes);
+    // applyEvent hands back the same state object when it ignores an event; anything else was accepted.
+    if (state !== prev) {
+      // With no changes, recent is only updated in memory (0.1a commit rule: no write without a change).
+      this.state = state;
+      this.broadcastDetail({ v: 1, type: "activity", item: toActivityItem(ev) });
+    }
     await this.reschedule();
     return "ok";
   }
@@ -116,6 +148,7 @@ export class Office extends DurableObject<Env> {
     await this.ctx.storage.put(STATE_KEY, state);
     this.state = state;
     for (const msg of publicMessages(state, changes, this.labels)) this.broadcast(msg);
+    for (const msg of detailMessages(state, changes)) this.broadcastDetail(msg);
   }
 
   private async reschedule(): Promise<void> {
@@ -126,6 +159,27 @@ export class Office extends DurableObject<Env> {
 
   private broadcast(msg: ServerMessage): void {
     for (const ws of this.ctx.getWebSockets(PUBLIC_TAG)) this.safeSend(ws, msg);
+  }
+
+  // Expiry is enforced per frame: a socket whose session ran out is closed instead of sent to.
+  private broadcastDetail(msg: DetailMessage): void {
+    const now = Date.now();
+    for (const ws of this.ctx.getWebSockets(DETAIL_TAG)) {
+      const att = ws.deserializeAttachment() as DetailAttachment | null;
+      if (!att || now >= att.exp) {
+        this.closeExpired(ws);
+        continue;
+      }
+      this.safeSend(ws, msg);
+    }
+  }
+
+  private closeExpired(ws: WebSocket): void {
+    try {
+      ws.close(WS_CLOSE_SESSION_EXPIRED, "session_expired");
+    } catch (err) {
+      console.warn("websocket close failed", err);
+    }
   }
 
   private safeSend(ws: WebSocket, msg: ServerMessage): void {

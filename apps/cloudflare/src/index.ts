@@ -4,11 +4,14 @@ import {
   PBKDF2_MAX_ITERATIONS,
   parseEvent,
   parseHashList,
+  readCookie,
+  SESSION_COOKIE,
   sessionCookie,
   signSession,
   timingSafeEqual,
   verifyBearer,
   verifyPassword,
+  verifySession,
 } from "@ngantor/core";
 import { Hono } from "hono";
 import { Office } from "./office-do";
@@ -20,6 +23,12 @@ const MAX_LOGIN_BODY_BYTES = 1024;
 const MAX_CREDENTIAL_CHARS = 256;
 const UNKNOWN_IP = "unknown";
 const OFFICE_NAME = "default";
+const CHANNEL_HEADER_PREFIX = "x-ngantor-";
+const CHANNEL_HEADER = "x-ngantor-channel";
+const USER_HEADER = "x-ngantor-user";
+const SESSION_EXP_HEADER = "x-ngantor-session-exp";
+const PUBLIC_CHANNEL = "public";
+const DETAIL_CHANNEL = "detail";
 
 type ErrorCode =
   | "unauthorized"
@@ -191,12 +200,32 @@ app.post("/auth/logout", (c) => {
   });
 });
 
-app.get("/ws", (c) => {
-  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+app.get("/ws", async (c) => {
+  const req = c.req.raw;
+  if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return Response.json({ error: "upgrade_required" }, { status: 426 });
   }
-  const stub = c.env.OFFICE.get(c.env.OFFICE.idFromName(OFFICE_NAME));
-  return stub.fetch(c.req.raw);
+  // The Worker is the only trust boundary: nothing a client sends under our prefix may reach the DO.
+  const headers = new Headers(req.headers);
+  for (const name of [...headers.keys()]) {
+    if (name.toLowerCase().startsWith(CHANNEL_HEADER_PREFIX)) headers.delete(name);
+  }
+  headers.set(CHANNEL_HEADER, PUBLIC_CHANNEL);
+  const config = loginConfig(c.env);
+  if (config) {
+    const session = await verifySession(
+      readCookie(req.headers.get("cookie"), SESSION_COOKIE),
+      config.secret,
+      config.user,
+      Date.now(),
+    );
+    if (session.ok) {
+      headers.set(CHANNEL_HEADER, DETAIL_CHANNEL);
+      headers.set(USER_HEADER, session.user);
+      headers.set(SESSION_EXP_HEADER, String(session.exp));
+    }
+  }
+  return officeStub(c.env).fetch(new Request(req, { headers }));
 });
 
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
