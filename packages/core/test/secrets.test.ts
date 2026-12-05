@@ -99,11 +99,14 @@ describe("maskSecrets", () => {
     ["def", "export API_KEY='abc def"],
     ["abc", '{"token": "abc", "user": "bob"}'],
     ["hunter2", `curl -d '{"password":"hunter2"}' u`],
-  ])("masks header schemes, unterminated quotes and quoted JSON keys: %s in %s", (secret, input) => {
-    const out = maskSecrets(input);
-    expect(out).not.toContain(secret);
-    expect(out).toContain("***");
-  });
+  ])(
+    "masks header schemes, unterminated quotes and quoted JSON keys: %s in %s",
+    (secret, input) => {
+      const out = maskSecrets(input);
+      expect(out).not.toContain(secret);
+      expect(out).toContain("***");
+    },
+  );
 
   it("an unterminated quote masks only to the end of its line", () => {
     expect(maskSecrets('token="abc def\nnext line')).toBe("token=***\nnext line");
