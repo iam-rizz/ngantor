@@ -17,7 +17,9 @@ import { join } from "node:path";
 import type { DetailLevel } from "@ngantor/core";
 
 const MARKER = ".ngantor/hook.mjs";
-const COMMAND = 'node "$HOME/.ngantor/hook.mjs"';
+// Claude Code may run hooks with a PATH that lacks node, so the absolute interpreter is pinned at install time.
+const shellQuote = (s: string) => `"${s.replace(/["\\$`]/g, "\\$&")}"`;
+const hookCommand = () => `${shellQuote(process.execPath)} "$HOME/.ngantor/hook.mjs"`;
 const HOOK_TIMEOUT_SECONDS = 3;
 const TOKEN_PATTERN = /^ngt_live_[A-Za-z0-9_-]{43}$/;
 // PostToolUse is deliberately absent: core maps successful tool calls to nothing.
@@ -161,7 +163,7 @@ export async function install(opts: InstallOptions): Promise<void> {
 
   const existing = isObject(settings.hooks) ? settings.hooks : {};
   const hooks = stripNgantor(existing);
-  const entry = { type: "command", command: COMMAND, timeout: HOOK_TIMEOUT_SECONDS };
+  const entry = { type: "command", command: hookCommand(), timeout: HOOK_TIMEOUT_SECONDS };
   for (const event of [...PLAIN_EVENTS, ...TOOL_EVENTS]) {
     const group: Group = TOOL_EVENTS.includes(event)
       ? { matcher: "*", hooks: [entry] }

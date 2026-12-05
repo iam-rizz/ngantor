@@ -30,7 +30,7 @@ const EVENTS = [
   "Stop",
   "SessionEnd",
 ];
-const COMMAND = 'node "$HOME/.ngantor/hook.mjs"';
+const COMMAND = `"${process.execPath}" "$HOME/.ngantor/hook.mjs"`;
 
 let home: string;
 let src: string;
@@ -201,7 +201,7 @@ describe("fix round 1", () => {
           {
             hooks: [
               { type: "command", command: "echo hi" },
-              { type: "command", command: 'node "$HOME/.ngantor/hook.mjs"' },
+              { type: "command", command: COMMAND },
             ],
           },
         ],
@@ -213,6 +213,20 @@ describe("fix round 1", () => {
     expect(readSettings()).toEqual({
       hooks: { Stop: [{ hooks: [{ type: "command", command: "echo hi" }] }] },
     });
+  });
+
+  it("replaces a legacy bare-node command on reinstall", async () => {
+    seed(
+      JSON.stringify({
+        hooks: {
+          Stop: [{ hooks: [{ type: "command", command: 'node "$HOME/.ngantor/hook.mjs"' }] }],
+        },
+      }),
+    );
+    await install(opts());
+    expect(readSettings().hooks.Stop).toEqual([
+      { hooks: [{ type: "command", command: COMMAND, timeout: 3 }] },
+    ]);
   });
 
   it("preserves settings.json mode", async () => {
