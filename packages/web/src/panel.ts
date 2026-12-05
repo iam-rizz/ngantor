@@ -1,23 +1,12 @@
 import type { PublicAgent, Status } from "@ngantor/core";
+import { STATUS_LABEL, safeStatus } from "./labels";
+
+export { STATUS_LABEL, safeStatus };
 
 // TODO(Rizz): set the real repository owner before release.
 export const REPO_URL = "https://github.com/iam-rizz/ngantor";
 
 export const EMPTY_TEXT = "Kantor sepi. Belum ada agent yang bekerja.";
-
-export const STATUS_LABEL: Record<Status, string> = {
-  arrived: "Baru datang",
-  coding: "Sedang coding",
-  research: "Sedang riset",
-  command: "Menjalankan perintah",
-  meeting: "Rapat dengan asisten",
-  message: "Menerima pesan",
-  tool: "Memakai tool",
-  active: "Aktif",
-  waiting: "Menunggu kamu",
-  error: "Ada masalah",
-  idle: "Santai",
-};
 
 const LEGEND: { chip: string; status: Status; what: string; why: string }[] = [
   { chip: "Coding", status: "coding", what: "Duduk di meja, layar hijau", why: "Edit, Write" },
@@ -55,10 +44,6 @@ const LEGEND: { chip: string; status: Status; what: string; why: string }[] = [
     why: "Idle 30 menit, sesi selesai",
   },
 ];
-
-// The wire is untrusted: an unknown status must not become a class name or an undefined label.
-export const safeStatus = (s: string): Status =>
-  Object.hasOwn(STATUS_LABEL, s) ? (s as Status) : "active";
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,

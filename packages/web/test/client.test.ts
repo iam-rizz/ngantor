@@ -34,9 +34,9 @@ class FakeWS {
     this.readyState = 1;
     this.emit("open");
   }
-  drop() {
+  drop(code?: number) {
     this.readyState = 3;
-    this.emit("close");
+    this.emit("close", code === undefined ? {} : { code });
   }
   close() {
     this.readyState = 3;
@@ -185,6 +185,48 @@ describe("connect", () => {
     expect(t.pending()).toHaveLength(0);
     Object.defineProperty(t.doc, "visibilityState", { value: "visible", configurable: true });
     t.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it("reconnects immediately after close code 4001", () => {
+    const t = setup();
+    for (let i = 0; i < 3; i++) {
+      t.last().drop();
+      t.fire();
+    }
+    const before = FakeWS.instances.length;
+    t.last().drop(4001);
+    expect(FakeWS.instances).toHaveLength(before + 1);
+    expect(t.pending()).toHaveLength(0);
+    expect(t.statuses.at(-1)).toBe("connecting");
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(1000);
+  });
+
+  it("reconnect() opens a fresh socket at once", () => {
+    const t = setup();
+    t.last().open();
+    for (let i = 0; i < 3; i++) {
+      t.last().drop();
+      t.fire();
+    }
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(8000);
+    const old = t.last();
+    t.handle.reconnect();
+    expect(FakeWS.instances).toHaveLength(5);
+    expect(t.last()).not.toBe(old);
+    expect(t.pending()).toHaveLength(0);
+    old.drop();
+    expect(t.pending()).toHaveLength(0);
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(1000);
+  });
+
+  it("reconnect() after close() does nothing", () => {
+    const t = setup();
+    t.handle.close();
+    t.handle.reconnect();
     expect(FakeWS.instances).toHaveLength(1);
   });
 });

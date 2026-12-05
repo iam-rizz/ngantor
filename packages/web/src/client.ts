@@ -24,7 +24,15 @@ export function defaultWsUrl(loc: Location): string {
   return `${loc.protocol === "https:" ? "wss" : "ws"}://${loc.host}/ws`;
 }
 
-export function connect(opts: ConnectOptions): { close(): void } {
+export interface Connection {
+  close(): void;
+  reconnect(): void;
+}
+
+// The hub closes an expired detail socket with this code; the viewer should fall back to public at once.
+const CLOSE_SESSION_EXPIRED = 4001;
+
+export function connect(opts: ConnectOptions): Connection {
   const WS = opts.WebSocketImpl ?? WebSocket;
   const setT = opts.setTimeout ?? globalThis.setTimeout.bind(globalThis);
   const clearT = opts.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
@@ -76,8 +84,13 @@ export function connect(opts: ConnectOptions): { close(): void } {
         // Malformed frame from the wire: drop it and keep the socket.
       }
     });
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (e) => {
       if (ws !== socket || closed) return;
+      if ((e as CloseEvent).code === CLOSE_SESSION_EXPIRED) {
+        delay = BASE_DELAY_MS;
+        open();
+        return;
+      }
       scheduleReconnect();
     });
   }
@@ -91,6 +104,15 @@ export function connect(opts: ConnectOptions): { close(): void } {
   open();
 
   return {
+    reconnect() {
+      if (closed) return;
+      cancelTimer();
+      const old = socket;
+      socket = null;
+      old?.close();
+      delay = BASE_DELAY_MS;
+      open();
+    },
     close() {
       closed = true;
       cancelTimer();
