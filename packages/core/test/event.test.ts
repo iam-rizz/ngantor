@@ -87,4 +87,17 @@ describe("parseEvent", () => {
     expect(r.ok && r.event.label.name).toBe("n".repeat(64));
     expect(r.ok && r.event.label.project).toBe("p".repeat(64));
   });
+
+  it.each([
+    ["too long", "a".repeat(129)],
+    ["newline", "cc:1\nforged"],
+    ["NUL", "cc:\u00001"],
+    ["DEL", "cc:\u007f1"],
+  ])("rejects agentId: %s", (_n, agentId) => {
+    expect(parseEvent({ ...base(), agentId }, now)).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it("accepts an agentId of exactly 128 chars", () => {
+    expect(parseEvent({ ...base(), agentId: "a".repeat(128) }, now).ok).toBe(true);
+  });
 });

@@ -117,6 +117,7 @@ describe("redact", () => {
     let state = emptyOffice();
     let now = 0;
     const msgs: unknown[] = [];
+    let held = false;
     for (let i = 0; i < 200; i++) {
       now += Math.floor(rnd() * 400_000);
       const kind = pick(kinds);
@@ -134,6 +135,9 @@ describe("redact", () => {
       };
       const r = applyEvent(state, e, now);
       state = r.state;
+      if (Object.values(state.agents).some((a) => JSON.stringify(a.detail ?? {}).includes(MARK))) {
+        held = true;
+      }
       msgs.push(publicMessages(state, r.changes, pick(["project", "generic"] as const)));
       const t = tick(state, now + 1);
       state = t.state;
@@ -142,6 +146,6 @@ describe("redact", () => {
     const out = JSON.stringify(msgs);
     expect(out).not.toContain(MARK);
     expect(out).not.toContain('"detail"');
-    expect(Object.keys(state.agents).length + out.length).toBeGreaterThan(0);
+    expect(held).toBe(true);
   });
 });

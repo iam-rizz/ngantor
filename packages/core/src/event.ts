@@ -66,13 +66,19 @@ const oneOf = <T extends string>(list: readonly T[], x: unknown): x is T =>
 
 const nonEmpty = (x: unknown): x is string => typeof x === "string" && x.length > 0;
 
+const MAX_AGENT_ID_CHARS = 128;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const validAgentId = (x: unknown): x is string =>
+  nonEmpty(x) && x.length <= MAX_AGENT_ID_CHARS && !CONTROL_CHARS.test(x);
+
 const trimLabel = (s: string) => Array.from(s).slice(0, MAX_LABEL_CHARS).join("");
 
 export function parseEvent(input: unknown, now: Date): ParseResult {
   if (!isRecord(input)) return invalid;
   if (typeof input.v !== "number") return invalid;
   if (input.v !== 1) return { ok: false, error: "unsupported_version" };
-  if (!nonEmpty(input.agentId)) return invalid;
+  if (!validAgentId(input.agentId)) return invalid;
   if (!isRecord(input.label) || !nonEmpty(input.label.name)) return invalid;
   if (typeof input.ts !== "string") return invalid;
   const tsMs = Date.parse(input.ts);
