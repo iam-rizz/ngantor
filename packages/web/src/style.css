@@ -1,0 +1,376 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #121316);
+  --ink: light-dark(#17181c, #ecebe7);
+  --soft: light-dark(#5b5e66, #a4a6ad);
+  --panel: light-dark(#f1f0ed, #1c1e22);
+  --panel2: light-dark(#e6e4df, #26282d);
+  --accent: #e4572e;
+  --ok: #2f9e5b;
+  --info: #3b78c4;
+  --warn: #d08a12;
+  --bad: #d63c3c;
+  --idle: #8a8d94;
+  --teal: #1f8f8f;
+  --slate: #4b5563;
+  --wait: #f08c2e;
+  --stage: #2a2d36;
+  --font-pixel: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+[hidden] {
+  display: none;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px / 1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  overflow-x: clip;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 16px max(3vw, 16px);
+}
+
+.brand {
+  font: 700 30px / 1 var(--font-pixel);
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.brand span {
+  color: var(--accent);
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.live i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--idle);
+  display: block;
+}
+
+.live[data-state="open"] i {
+  background: var(--ok);
+}
+
+.banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: #17181c;
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 0 max(3vw, 16px) 24px;
+}
+
+@media (min-width: 900px) {
+  main {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.stage {
+  position: relative;
+  background: var(--stage);
+  border-radius: 6px;
+  overflow: hidden;
+  align-self: start;
+  height: 384px;
+}
+
+.stage canvas {
+  display: block;
+  touch-action: none;
+  image-rendering: pixelated;
+}
+
+.tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    600 12px / 1 system-ui,
+    sans-serif;
+  color: #fff;
+  background: rgba(18, 19, 22, 0.82);
+  padding: 4px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.tag.sub {
+  background: rgba(25, 112, 111, 0.92);
+}
+
+.tag.sel {
+  background: var(--accent);
+}
+
+.hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(18, 19, 22, 0.7);
+  padding: 6px 9px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.panel {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.card {
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.card h2 {
+  font: 700 19px / 1.1 var(--font-pixel);
+  margin: 0 0 12px;
+}
+
+.rows {
+  display: grid;
+  gap: 2px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  padding: 8px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.row:hover,
+.row[aria-current="true"] {
+  background: var(--panel2);
+}
+
+.row:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  margin: 0;
+  color: var(--soft);
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.who {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who small {
+  display: block;
+  font-weight: 400;
+  color: var(--soft);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Badge backgrounds are darker than the dots so white 13px text keeps 4.5:1 contrast. */
+.st {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #fff;
+  white-space: nowrap;
+  justify-self: start;
+}
+
+.st-coding {
+  background: #23784a;
+}
+.st-research {
+  background: #2f66ad;
+}
+.st-command,
+.st-tool,
+.st-active {
+  background: var(--slate);
+}
+.st-meeting {
+  background: #19706f;
+}
+.st-message {
+  background: #8a5a00;
+}
+.st-waiting {
+  background: var(--wait);
+  color: #17181c;
+}
+.st-error {
+  background: #c03030;
+}
+.st-arrived,
+.st-idle {
+  background: #63666d;
+}
+
+.dot-coding {
+  background: var(--ok);
+}
+.dot-research {
+  background: var(--info);
+}
+.dot-command,
+.dot-tool,
+.dot-active {
+  background: var(--slate);
+}
+.dot-meeting {
+  background: var(--teal);
+}
+.dot-message {
+  background: var(--warn);
+}
+.dot-waiting {
+  background: var(--wait);
+}
+.dot-error {
+  background: var(--bad);
+}
+.dot-arrived,
+.dot-idle {
+  background: var(--idle);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18em, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.legend li {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.legend b {
+  display: block;
+}
+
+.legend span {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.badge {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 44px;
+  font:
+    600 14px / 1 system-ui,
+    sans-serif;
+  color: #17181c;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #17181c;
+  padding: 0 14px;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.badge:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.badge b {
+  font-family: var(--font-pixel);
+}
+
+@media (max-width: 600px) {
+  .brand {
+    font-size: 26px;
+  }
+  .hint {
+    display: none;
+  }
+}

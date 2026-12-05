@@ -7,6 +7,7 @@ declare namespace Cloudflare {
     NGANTOR_TOKEN_HASHES: string;
     NGANTOR_PUBLIC_LABELS: string;
     OFFICE: DurableObjectNamespace<import("./office-do").Office>;
+    ASSETS: Fetcher;
   }
 }
 interface Env extends Cloudflare.Env {}

@@ -6,7 +6,20 @@
     <title>Ngantor</title>
   </head>
   <body>
-    <div id="app"></div>
+    <header class="top">
+      <h1 class="brand">Ngantor<span>.</span></h1>
+      <div class="live" id="live" data-state="connecting">
+        <i></i><span id="count">0 agent di kantor</span>
+      </div>
+    </header>
+    <div class="banner" id="banner" role="status" aria-live="polite" hidden></div>
+    <main>
+      <section class="stage" id="stage" aria-label="Kantor virtual">
+        <div class="tags" id="tags" aria-hidden="true"></div>
+        <span class="hint">Seret untuk geser, cubit atau scroll untuk zoom</span>
+      </section>
+      <aside class="panel" id="panel" aria-label="Agent di kantor"></aside>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

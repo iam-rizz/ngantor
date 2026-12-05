@@ -9,7 +9,8 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@ngantor/core": "*"
+    "@ngantor/core": "*",
+    "phaser": "^3.90.0"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",

@@ -3,6 +3,12 @@
   "name": "ngantor",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../../packages/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/ws", "/ingest/*"]
+  },
   "vars": {
     "NGANTOR_PUBLIC_LABELS": "project"
   },
