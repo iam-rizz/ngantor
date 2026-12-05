@@ -12,10 +12,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { install, uninstall } from "../src/install";
+import { hookCommand, install, uninstall } from "../src/install";
 
 const CLI = fileURLToPath(new URL("../dist/cli.mjs", import.meta.url));
 const TOKEN = `ngt_live_${"A".repeat(43)}`;
@@ -30,7 +30,7 @@ const EVENTS = [
   "Stop",
   "SessionEnd",
 ];
-const COMMAND = `"${process.execPath}" "$HOME/.ngantor/hook.mjs"`;
+const COMMAND = `N="${process.execPath}"; [ -x "$N" ] || N=node; "$N" "$HOME/.ngantor/hook.mjs" || true`;
 
 let home: string;
 let src: string;
@@ -272,5 +272,42 @@ describe("fix round 1", () => {
     });
     await install(opts());
     expect(statSync(join(home, ".ngantor", "config.json")).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("hook command", () => {
+  const runHook = (command: string, path: string) => {
+    mkdirSync(join(home, ".ngantor"), { recursive: true });
+    writeFileSync(
+      join(home, ".ngantor", "hook.mjs"),
+      'import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.HOME + "/ran", "yes");\n',
+    );
+    return spawnSync("/bin/sh", ["-c", command], {
+      env: { HOME: home, PATH: path },
+      encoding: "utf8",
+    });
+  };
+  const ran = () => existsSync(join(home, "ran"));
+
+  it("runs the interpreter pinned at install time", () => {
+    const r = runHook(hookCommand(process.execPath), "/nonexistent");
+    expect(r.status).toBe(0);
+    expect(ran()).toBe(true);
+  });
+
+  it("falls back to node on PATH when the pinned interpreter is gone", () => {
+    const r = runHook(hookCommand("/gone/node/v1/bin/node"), dirname(process.execPath));
+    expect(r.status).toBe(0);
+    expect(ran()).toBe(true);
+  });
+
+  it("exits 0 when no interpreter can be found", () => {
+    const r = runHook(hookCommand("/gone/node/v1/bin/node"), "/nonexistent");
+    expect(r.status).toBe(0);
+    expect(ran()).toBe(false);
+  });
+
+  it("quotes shell metacharacters in the pinned path", () => {
+    expect(hookCommand('/a b/$x/"q"/node')).toContain('N="/a b/\\$x/\\"q\\"/node"');
   });
 });

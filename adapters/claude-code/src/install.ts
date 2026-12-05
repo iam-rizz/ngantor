@@ -17,9 +17,12 @@ import { join } from "node:path";
 import type { DetailLevel } from "@ngantor/core";
 
 const MARKER = ".ngantor/hook.mjs";
-// Claude Code may run hooks with a PATH that lacks node, so the absolute interpreter is pinned at install time.
 const shellQuote = (s: string) => `"${s.replace(/["\\$`]/g, "\\$&")}"`;
-const hookCommand = () => `${shellQuote(process.execPath)} "$HOME/.ngantor/hook.mjs"`;
+// Claude Code may run hooks with a PATH that lacks node, so the interpreter is pinned at install time.
+// A version manager can remove that binary on upgrade, so node on PATH is the fallback, and a hook
+// that cannot start still exits 0 so the agent is never blocked.
+export const hookCommand = (nodePath: string = process.execPath) =>
+  `N=${shellQuote(nodePath)}; [ -x "$N" ] || N=node; "$N" "$HOME/.ngantor/hook.mjs" || true`;
 const HOOK_TIMEOUT_SECONDS = 3;
 const TOKEN_PATTERN = /^ngt_live_[A-Za-z0-9_-]{43}$/;
 // PostToolUse is deliberately absent: core maps successful tool calls to nothing.
