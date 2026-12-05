@@ -25,18 +25,32 @@ const scan = (s: string, i: number, keep: (c: string) => boolean): number => {
 };
 const notEol = (c: string) => c !== "\n" && c !== "\r";
 
+// Scans a quoted string from its opening quote; a backslash escapes the next character so JSON
+// `"abc\"def"` is read whole. Returns the index of the closing quote, or of the line end if unterminated.
+const scanQuoted = (s: string, start: number): number => {
+  const q = s[start];
+  let j = start + 1;
+  while (j < s.length && s[j] !== q && notEol(s[j] as string)) j += s[j] === "\\" ? 2 : 1;
+  return Math.min(j, s.length);
+};
+
+const AUTH_SCHEME = /(?:bearer|basic|token|digest)[ \t]/iy;
+
 // End of the secret value that starts at `start`, or -1 when there is none. `header` is for
-// `Name: value` forms, where the value may hold spaces (`X-Auth-Token: Bearer abc`).
-function valueEnd(s: string, start: number, header: boolean): number {
+// `Name: value` forms, where the value may hold spaces (`X-Auth-Token: Bearer abc`); `enclosing` is the
+// quote around the whole `Name: value` argument (`-H "X-Api-Key: abc"`), the only quote that ends it.
+function valueEnd(s: string, start: number, header: boolean, enclosing: string | null): number {
   const c = s[start];
   if (c === undefined || !notEol(c)) return -1;
   if (c === '"' || c === "'") {
-    const close = scan(s, start + 1, (x) => x !== c && notEol(x));
+    const close = scanQuoted(s, start);
     // An unterminated quote hides the rest of its line rather than leaking it.
     if (s[close] !== c) return close;
-  } else if (header) {
-    return scan(s, start, (x) => x !== '"' && x !== "'" && notEol(x));
+    valueRe.lastIndex = close + 1;
+    return valueRe.exec(s) ? valueRe.lastIndex : close + 1;
   }
+  AUTH_SCHEME.lastIndex = start;
+  if (header || AUTH_SCHEME.test(s)) return scan(s, start, (x) => x !== enclosing && notEol(x));
   valueRe.lastIndex = start;
   return valueRe.exec(s) ? valueRe.lastIndex : -1;
 }
@@ -50,7 +64,9 @@ function maskAssignments(s: string): string {
   for (let m = head.exec(s); m !== null; m = head.exec(s)) {
     const name = m[1] as string;
     if (!hasSecretWord(name)) continue;
-    const end = valueEnd(s, head.lastIndex, m[3] === ":");
+    const before = m[2] === "" ? s[m.index - 1] : undefined;
+    const enclosing = before === '"' || before === "'" ? before : null;
+    const end = valueEnd(s, head.lastIndex, m[3] === ":", enclosing);
     if (end === -1) continue;
     out += `${s.slice(last, m.index)}${name}${m[2]}${m[3] === "=" ? "=" : ": "}${MASK}`;
     last = head.lastIndex = end;
@@ -65,7 +81,7 @@ function maskFlags(s: string): string {
   for (let m = head.exec(s); m !== null; m = head.exec(s)) {
     const name = m[1] as string;
     if (!hasSecretWord(name)) continue;
-    const end = valueEnd(s, head.lastIndex, false);
+    const end = valueEnd(s, head.lastIndex, false, null);
     if (end === -1) continue;
     out += `${s.slice(last, m.index)}${name}${m[2]}${MASK}`;
     last = head.lastIndex = end;

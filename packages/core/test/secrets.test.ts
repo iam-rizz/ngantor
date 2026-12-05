@@ -108,6 +108,20 @@ describe("maskSecrets", () => {
     },
   );
 
+  it.each([
+    ["s my secret", "password: it's my secret"],
+    ["def ghi", "X-Api-Key: abc'def ghi"],
+    ["def ghi", `curl -H "X-Api-Key: abc'def ghi" x`],
+    ["ghi", '{"secret": "abc\\"def ghi"}'],
+    ["def", "token='abc\\'def'"],
+    ["abc", "X-Auth-Token=Bearer abc"],
+    ["abc", "TOKEN=bearer abc"],
+  ])("does not leak past inner or escaped quotes: %s in %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
   it("an unterminated quote masks only to the end of its line", () => {
     expect(maskSecrets('token="abc def\nnext line')).toBe("token=***\nnext line");
   });
@@ -131,6 +145,9 @@ describe("maskSecrets", () => {
     ['"token": "'],
     ["X-Auth-Token: Bearer "],
     ["token='"],
+    ['"secret": "\\'],
+    ["X-Api-Key: a'"],
+    ["T=Bearer "],
     ["https://"],
     ["sk-"],
   ])("handles 20 KB adversarial input under 50 ms (%s)", (unit) => {
