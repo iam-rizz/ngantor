@@ -90,13 +90,21 @@ describe("maskSecrets", () => {
     expect(out).toContain("***");
   });
 
-  it.each([["--token"], ["--token \""], ["--key '"], ["token=a\""], ["a-token"], ["x-"], ["KEY="], ["Authorization: "], ["https://"], ["sk-"]])(
-    "handles 20 KB adversarial input under 50 ms (%s)",
-    (unit) => {
-      const input = unit.repeat(Math.ceil(20_000 / unit.length));
-      const t0 = performance.now();
-      maskSecrets(input);
-      expect(performance.now() - t0).toBeLessThan(50);
-    },
-  );
+  it.each([
+    ["--token"],
+    ['--token "'],
+    ["--key '"],
+    ['token=a"'],
+    ["a-token"],
+    ["x-"],
+    ["KEY="],
+    ["Authorization: "],
+    ["https://"],
+    ["sk-"],
+  ])("handles 20 KB adversarial input under 50 ms (%s)", (unit) => {
+    const input = unit.repeat(Math.ceil(20_000 / unit.length));
+    const t0 = performance.now();
+    maskSecrets(input);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
 });
