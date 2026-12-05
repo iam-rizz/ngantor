@@ -12,5 +12,8 @@
   },
   "devDependencies": {
     "tsup": "^8.5.0"
+  },
+  "bin": {
+    "ngantor-claude-code": "dist/cli.mjs"
   }
 }

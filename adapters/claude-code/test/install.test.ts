@@ -1,0 +1,167 @@
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { install, uninstall } from "../src/install";
+
+const CLI = fileURLToPath(new URL("../dist/cli.mjs", import.meta.url));
+const TOKEN = `ngt_live_${"A".repeat(43)}`;
+const URL_OK = "https://hub.example.com";
+const EVENTS = [
+  "SessionStart",
+  "PreToolUse",
+  "PostToolUseFailure",
+  "SubagentStart",
+  "SubagentStop",
+  "Notification",
+  "Stop",
+  "SessionEnd",
+];
+const COMMAND = 'node "$HOME/.ngantor/hook.mjs"';
+
+let home: string;
+let src: string;
+const settingsPath = () => join(home, ".claude", "settings.json");
+const readSettings = () => JSON.parse(readFileSync(settingsPath(), "utf8"));
+const opts = () => ({ home, url: URL_OK, token: TOKEN, detail: "basic" as const, hookSource: src });
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "ngantor-inst-"));
+  src = join(home, "built-hook.mjs");
+  writeFileSync(src, "// hook\n");
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+describe("install", () => {
+  it("creates settings.json when missing, copies hook, writes config 0600", async () => {
+    await install(opts());
+    const s = readSettings();
+    expect(Object.keys(s.hooks).sort()).toEqual([...EVENTS].sort());
+    expect(s.hooks.PostToolUse).toBeUndefined();
+    expect(s.hooks.PreToolUse).toEqual([
+      { matcher: "*", hooks: [{ type: "command", command: COMMAND, timeout: 3 }] },
+    ]);
+    expect(s.hooks.Stop).toEqual([{ hooks: [{ type: "command", command: COMMAND, timeout: 3 }] }]);
+    expect(readFileSync(join(home, ".ngantor", "hook.mjs"), "utf8")).toBe("// hook\n");
+    expect(JSON.parse(readFileSync(join(home, ".ngantor", "config.json"), "utf8"))).toEqual({
+      url: URL_OK,
+      token: TOKEN,
+      detail: "basic",
+    });
+    expect(readFileSync(settingsPath(), "utf8").endsWith("}\n")).toBe(true);
+  });
+
+  it("config file is mode 0600", async () => {
+    await install(opts());
+    expect(statSync(join(home, ".ngantor", "config.json")).mode & 0o777).toBe(0o600);
+  });
+
+  it("keeps existing hooks and settings, backs up once", async () => {
+    mkdirSync(join(home, ".claude"));
+    const original = {
+      model: "opus",
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "echo hi" }] }], Other: [] },
+    };
+    writeFileSync(settingsPath(), JSON.stringify(original));
+    await install(opts());
+    const s = readSettings();
+    expect(s.model).toBe("opus");
+    expect(s.hooks.Other).toEqual([]);
+    expect(s.hooks.Stop).toHaveLength(2);
+    expect(s.hooks.Stop[0]).toEqual(original.hooks.Stop[0]);
+    const backup = `${settingsPath()}.ngantor-backup`;
+    expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(original);
+    await install(opts());
+    expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(original);
+  });
+
+  it("install twice does not duplicate entries", async () => {
+    await install(opts());
+    const once = readFileSync(settingsPath(), "utf8");
+    await install(opts());
+    expect(readFileSync(settingsPath(), "utf8")).toBe(once);
+  });
+
+  it("aborts without writing when settings.json is invalid JSON", async () => {
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(settingsPath(), "{ nope");
+    await expect(install(opts())).rejects.toThrow(/settings\.json/);
+    expect(readFileSync(settingsPath(), "utf8")).toBe("{ nope");
+    expect(existsSync(join(home, ".ngantor", "config.json"))).toBe(false);
+    expect(existsSync(join(home, ".ngantor", "hook.mjs"))).toBe(false);
+  });
+
+  it("rejects plain http url and malformed token", async () => {
+    await expect(install({ ...opts(), url: "http://hub.example.com" })).rejects.toThrow(/https/);
+    await expect(install({ ...opts(), token: "ngt_live_short" })).rejects.toThrow(/token/);
+    expect(existsSync(join(home, ".ngantor"))).toBe(false);
+    await install({ ...opts(), url: "http://localhost:8787" });
+    await install({ ...opts(), url: "http://127.0.0.1:8787" });
+  });
+});
+
+describe("uninstall", () => {
+  it("removes only ngantor entries and config, keeps logs", async () => {
+    mkdirSync(join(home, ".claude"));
+    const other = { hooks: [{ type: "command", command: "echo hi" }] };
+    writeFileSync(
+      settingsPath(),
+      JSON.stringify({ model: "opus", hooks: { Stop: [other], Foo: [other] } }),
+    );
+    await install(opts());
+    writeFileSync(join(home, ".ngantor", "hook.log"), "log");
+    await uninstall({ home });
+    expect(readSettings()).toEqual({ model: "opus", hooks: { Stop: [other], Foo: [other] } });
+    expect(existsSync(join(home, ".ngantor", "hook.mjs"))).toBe(false);
+    expect(existsSync(join(home, ".ngantor", "config.json"))).toBe(false);
+    expect(existsSync(join(home, ".ngantor", "hook.log"))).toBe(true);
+  });
+
+  it("drops hooks key when nothing else remains, and tolerates missing files", async () => {
+    await install(opts());
+    await uninstall({ home });
+    expect(readSettings()).toEqual({});
+    await uninstall({ home });
+    const empty = mkdtempSync(join(tmpdir(), "ngantor-empty-"));
+    await uninstall({ home: empty });
+    expect(existsSync(join(empty, ".claude", "settings.json"))).toBe(false);
+    rmSync(empty, { recursive: true, force: true });
+  });
+});
+
+describe("cli", () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [CLI, ...args, "--home", home], { encoding: "utf8" });
+
+  it("exits 1 with a message for bad input", () => {
+    const r = run("install", "--url", "http://evil.example.com", "--token", TOKEN);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/https/);
+    expect(run("install", "--token", TOKEN).status).toBe(1);
+    expect(run("bogus").status).toBe(1);
+    expect(run("install", "--url", URL_OK, "--token", TOKEN, "--detail", "x").status).toBe(1);
+  });
+
+  it("installs and uninstalls end to end", () => {
+    const r = run("install", "--url", URL_OK, "--token", TOKEN, "--detail", "none");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/installed/);
+    expect(existsSync(join(home, ".ngantor", "hook.mjs"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(home, ".ngantor", "config.json"), "utf8")).detail).toBe(
+      "none",
+    );
+    const u = run("uninstall");
+    expect(u.status).toBe(0);
+    expect(u.stdout).toMatch(/hook\.log/);
+  });
+});

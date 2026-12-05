@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: { hook: "src/hook.ts" },
+  entry: { hook: "src/hook.ts", cli: "src/cli.ts" },
   format: ["esm"],
   platform: "node",
   target: "node22",
