@@ -194,7 +194,7 @@ export const returnFromMeeting = (
   now: number,
 ): AgentState | null => {
   const parent = agents[parentId];
-  if (!parent || parent.status !== "meeting") return null;
+  if (parent?.status !== "meeting") return null;
   if (childrenOf(agents, parentId).length > 0) return null;
   return setStatus(parent, "active", now, null);
 };
