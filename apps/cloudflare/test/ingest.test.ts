@@ -2,7 +2,8 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import type { NgantorEvent, OfficeState } from "@ngantor/core";
 import { describe, expect, it } from "vitest";
-import { TEST_TOKEN, TEST_TOKEN_2 } from "./tokens";
+
+const { TEST_TOKEN, TEST_TOKEN_2 } = env;
 
 const event = (over: Partial<NgantorEvent> = {}): NgantorEvent => ({
   v: 1,

@@ -28,8 +28,8 @@ export class Office extends DurableObject<Env> {
     if (!this.limiter.allow(credId)) return "rate_limited";
     const { state, changes } = applyEvent(this.state, ev, Date.now());
     if (changes.length > 0) {
-      this.state = state;
       await this.ctx.storage.put(STATE_KEY, state);
+      this.state = state;
     }
     return "ok";
   }
