@@ -70,6 +70,10 @@ describe("openLoginModal", () => {
       { ok: false, error: "locked", retryAfterS: 601 },
       "Terlalu banyak percobaan. Coba lagi dalam 11 menit.",
     ],
+    [
+      { ok: false, error: "locked", retryAfterS: 0 },
+      "Terlalu banyak percobaan. Coba lagi dalam 1 menit.",
+    ],
     [{ ok: false, error: "network" }, "Tidak bisa menghubungi hub. Coba lagi."],
   ] as [LoginResult, string][])("shows each error message %#", async (result, text) => {
     await submitWith(async () => result);
@@ -136,5 +140,58 @@ describe("renderAuthControl", () => {
     const host = document.createElement("div");
     renderAuthControl(host, { mode: "detail", user: "<img src=x>" });
     expect(host.querySelector("img")).toBeNull();
+  });
+});
+
+describe("focus handling", () => {
+  it("returns focus to the Masuk button after the panel re-rendered it away", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const lock = document.createElement("button");
+    lock.dataset.action = "login";
+    document.body.append(lock);
+    lock.focus();
+    open(vi.fn());
+    // Simulate a store event replacing the locked-card button while the modal is open.
+    const fresh = document.createElement("button");
+    fresh.dataset.action = "login";
+    fresh.textContent = "Masuk untuk lihat";
+    lock.replaceWith(fresh);
+    field("login-pass").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(document.activeElement).toBe(fresh);
+  });
+
+  it("keeps focus on the header button across re-renders", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    renderAuthControl(host, { mode: "public", user: null });
+    host.querySelector("button")?.focus();
+    renderAuthControl(host, { mode: "public", user: null });
+    expect(document.activeElement).toBe(host.querySelector("button"));
+    renderAuthControl(host, { mode: "detail", user: "rizz" });
+    expect(host.querySelectorAll("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(host.querySelector("button"));
+    expect(host.textContent).toBe("rizz (keluar)");
+  });
+
+  it("ignores Escape, overlay click and Batal while a login is in flight", async () => {
+    let resolve: (r: LoginResult) => void = () => {};
+    open(vi.fn<LoginFn>(() => new Promise((r) => (resolve = r))));
+    submitBtn().click();
+    field("login-pass").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    document
+      .querySelector(".overlay")
+      ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    for (const b of document.querySelectorAll<HTMLButtonElement>(".login button")) {
+      if (b.textContent === "Batal") b.click();
+    }
+    expect(document.querySelector(".overlay")).not.toBeNull();
+    resolve({ ok: false, error: "network" });
+    await flush();
+    expect(document.querySelector(".overlay")).not.toBeNull();
   });
 });

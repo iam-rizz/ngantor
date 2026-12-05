@@ -263,4 +263,32 @@ describe("renderPanel", () => {
     expect(root.querySelector(".kv")?.textContent).toContain(evil);
     expect(root.querySelector(".feed")?.textContent).toContain(evil);
   });
+
+  it("never renders detail for a full DetailAgent in public mode", () => {
+    const full = detailAgent({ detail: { tool: "Bash", target: "SECRET-MARKER" } });
+    renderPanel(
+      root,
+      view({
+        agents: [full],
+        selected: "a",
+        mode: "public",
+        feed: [feedItem({ text: "sedang coding" })],
+      }),
+    );
+    expect(root.querySelector(".kv")).toBeNull();
+    expect(root.querySelector(".hist")).toBeNull();
+    expect(root.querySelector(".lock")).not.toBeNull();
+    expect(root.textContent).not.toContain("SECRET-MARKER");
+    expect(root.innerHTML).not.toContain("SECRET-MARKER");
+  });
+
+  it("renders only FeedItem text in the feed, not agent detail", () => {
+    const full = detailAgent({ detail: { tool: "Bash", target: "SECRET-MARKER" } });
+    renderPanel(
+      root,
+      view({ agents: [full], mode: "public", feed: [feedItem({ text: "sedang coding" })] }),
+    );
+    expect(root.querySelector(".feed")?.textContent).toContain("sedang coding");
+    expect(root.querySelector(".feed")?.textContent).not.toContain("SECRET-MARKER");
+  });
 });

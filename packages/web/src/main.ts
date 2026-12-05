@@ -56,14 +56,20 @@ const switchSession = () => {
   client.reconnect();
 };
 
+let loggingOut = false;
 const onAction = async (e: Event) => {
   const target = e.target as Element;
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "login") {
     openLoginModal(document, { login, onSuccess: switchSession });
-  } else if (action === "logout") {
-    await logout();
-    switchSession();
+  } else if (action === "logout" && !loggingOut) {
+    loggingOut = true;
+    try {
+      await logout();
+      switchSession();
+    } finally {
+      loggingOut = false;
+    }
   }
 };
 panel.addEventListener("click", (e) => {

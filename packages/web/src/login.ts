@@ -14,7 +14,7 @@ function errorText(r: Extract<LoginResult, { ok: false }>): string {
     case "bad_credentials":
       return "Nama pengguna atau kata sandi salah.";
     case "locked":
-      return `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil((r.retryAfterS ?? DEFAULT_LOCK_SECONDS) / SECONDS_PER_MINUTE)} menit.`;
+      return `Terlalu banyak percobaan. Coba lagi dalam ${Math.max(1, Math.ceil((r.retryAfterS ?? DEFAULT_LOCK_SECONDS) / SECONDS_PER_MINUTE))} menit.`;
     case "login_disabled":
       return "Login belum diatur di hub ini.";
     case "network":
@@ -26,9 +26,14 @@ export function renderAuthControl(
   host: HTMLElement,
   state: { mode: "public" | "detail"; user: string | null },
 ): void {
-  const btn = host.ownerDocument.createElement("button");
-  btn.type = "button";
-  btn.className = "btn ghost";
+  // One persistent button: replacing it on every store event would drop keyboard focus.
+  let btn = host.querySelector("button");
+  if (!btn) {
+    btn = host.ownerDocument.createElement("button");
+    btn.type = "button";
+    btn.className = "btn ghost";
+    host.append(btn);
+  }
   // The admin name is shown only in detail mode, never in the public view.
   if (state.mode === "detail" && state.user !== null) {
     btn.dataset.action = "logout";
@@ -37,7 +42,6 @@ export function renderAuthControl(
     btn.dataset.action = "login";
     btn.textContent = "Masuk";
   }
-  host.replaceChildren(btn);
 }
 
 export function openLoginModal(doc: Document, deps: LoginDeps): void {
@@ -94,9 +98,15 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
   overlay.append(form);
   doc.body.append(overlay);
 
+  let pending = false;
   const close = () => {
+    if (pending) return;
     overlay.remove();
-    if (opener?.isConnected) opener.focus();
+    // Store events re-render the panel, so the original opener may be detached by now.
+    const target = opener?.isConnected
+      ? opener
+      : doc.querySelector<HTMLElement>("[data-action=login]");
+    target?.focus();
   };
 
   cancel.addEventListener("click", close);
@@ -126,8 +136,10 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
     e.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
+    pending = true;
     error.textContent = "";
     const result = await deps.login(user.value, pass.value);
+    pending = false;
     if (!overlay.isConnected) return;
     if (result.ok) {
       close();
