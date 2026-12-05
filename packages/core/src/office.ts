@@ -81,10 +81,13 @@ const freeDesk = (agents: Record<string, AgentState>): number | null => {
   return null;
 };
 
-const pickEviction = (agents: Record<string, AgentState>): AgentState | null => {
+const pickEviction = (
+  agents: Record<string, AgentState>,
+  keepId: string | null,
+): AgentState | null => {
   const hasChild = new Set(Object.values(agents).map((a) => a.parentId));
   const candidates = Object.values(agents).filter(
-    (a) => a.desk !== null && a.status !== "waiting" && a.status !== "error" && !hasChild.has(a.id),
+    (a) => a.id !== keepId && a.status !== "waiting" && a.status !== "error" && !hasChild.has(a.id),
   );
   const oldest = (list: AgentState[]) =>
     list.reduce<AgentState | null>(
@@ -115,41 +118,72 @@ interface Draft {
   changes: Change[];
 }
 
-// Adds a top-level agent, evicting if the office is full. Returns false when every seat is protected.
+// Frees slots so that `slots` more characters fit under MAX_AGENTS. Returns false when every seat is protected.
+const makeRoom = (d: Draft, slots: number, keepId: string | null, now: number): boolean => {
+  while (Object.keys(d.agents).length + slots > MAX_AGENTS) {
+    const victim = pickEviction(d.agents, keepId);
+    if (!victim) return false;
+    const parentId = victim.parentId;
+    d.agents = removeAgentTree(d.agents, victim.id).agents;
+    d.changes.push({ type: "leave", id: victim.id });
+    const parent = parentId === null ? undefined : d.agents[parentId];
+    if (
+      parentId !== null &&
+      parent &&
+      parent.status === "meeting" &&
+      childrenOf(d.agents, parentId).length === 0
+    ) {
+      d.agents[parentId] = { ...parent, status: "active", spot: "desk", statusSince: now };
+      d.changes.push({ type: "upsert", id: parentId });
+    }
+  }
+  return true;
+};
+
+const nextOrdinal = (d: Draft, name: string): number => {
+  const ordinal = (d.ordinals[name] ?? 0) + 1;
+  d.ordinals = { ...d.ordinals, [name]: ordinal };
+  return ordinal;
+};
+
+// Adds a top-level agent; the caller must have made room first.
 const admit = (
   d: Draft,
   base: Omit<AgentState, "ordinal" | "desk" | "spot">,
   status: Status,
   now: number,
-): boolean => {
-  let desk = freeDesk(d.agents);
-  if (desk === null) {
-    const victim = pickEviction(d.agents);
-    if (!victim) return false;
-    d.agents = removeAgentTree(d.agents, victim.id).agents;
-    d.changes.push({ type: "leave", id: victim.id });
-    desk = victim.desk;
-  }
-  const ordinal = (d.ordinals[base.label.name] ?? 0) + 1;
-  d.ordinals = { ...d.ordinals, [base.label.name]: ordinal };
+): void => {
   d.agents = {
     ...d.agents,
-    [base.id]: { ...base, ordinal, status, spot: spotFor(status), desk, statusSince: now },
+    [base.id]: {
+      ...base,
+      ordinal: nextOrdinal(d, base.label.name),
+      status,
+      spot: spotFor(status),
+      desk: freeDesk(d.agents),
+      statusSince: now,
+    },
   };
-  return true;
 };
 
-const setStatus = (a: AgentState, status: Status, now: number, ev: NgantorEvent): AgentState => {
+const setStatus = (
+  a: AgentState,
+  status: Status,
+  now: number,
+  ev: NgantorEvent | null,
+): AgentState => {
   const next: AgentState = {
     ...a,
     status,
     spot: a.desk === null ? "meeting" : spotFor(status),
     lastEventAt: now,
     statusSince: status === a.status ? a.statusSince : now,
-    label: ev.label,
   };
-  if (ev.detail) next.detail = ev.detail;
-  else delete next.detail;
+  if (ev) {
+    next.label = ev.label;
+    if (ev.detail) next.detail = ev.detail;
+    else delete next.detail;
+  }
   return next;
 };
 
@@ -173,8 +207,26 @@ export function applyEvent(
     return b as Omit<AgentState, "ordinal" | "desk" | "spot">;
   };
 
+  const endChild = (childId: string): boolean => {
+    const child = d.agents[childId];
+    if (!child || child.parentId === null) return false;
+    const parentId = child.parentId;
+    d.agents = removeAgentTree(d.agents, childId).agents;
+    d.changes.push({ type: "leave", id: childId });
+    const parent = d.agents[parentId];
+    if (parent && parent.status === "meeting" && childrenOf(d.agents, parentId).length === 0) {
+      d.agents[parentId] = setStatus(parent, "active", now, null);
+      d.changes.push({ type: "upsert", id: parentId });
+    }
+    return true;
+  };
+
   switch (ev.kind) {
     case "session.end": {
+      if (d.agents[id]?.parentId != null) {
+        if (!endChild(id)) return ignore;
+        break;
+      }
       const r = removeAgentTree(d.agents, id);
       if (r.removed.length === 0) return ignore;
       d.agents = r.agents;
@@ -184,28 +236,25 @@ export function applyEvent(
     case "subagent.start": {
       const parentId = ev.parentId;
       if (parentId === null) return ignore;
-      if (!d.agents[parentId]) {
+      const needed = (d.agents[parentId] ? 0 : 1) + (d.agents[id] ? 0 : 1);
+      if (!makeRoom(d, needed, parentId, now)) return ignore;
+      const parent = d.agents[parentId];
+      if (!parent) {
         // Parent unknown: the adapter's label belongs to the child, so use a generic parent label.
         const label: AgentState["label"] = { name: "Claude" };
         if (ev.label.project) label.project = ev.label.project;
-        if (!admit(d, baseFor(parentId, null, label), "meeting", now)) return ignore;
-        d.changes.push({ type: "upsert", id: parentId });
+        admit(d, baseFor(parentId, null, label), "meeting", now);
       } else {
-        d.agents[parentId] = setStatus(d.agents[parentId], "meeting", now, {
-          ...ev,
-          label: d.agents[parentId].label,
-        });
-        d.changes.push({ type: "upsert", id: parentId });
+        d.agents[parentId] = setStatus(parent, "meeting", now, null);
       }
+      d.changes.push({ type: "upsert", id: parentId });
       const existing = d.agents[id];
       if (existing) {
         d.agents[id] = setStatus(existing, "meeting", now, ev);
       } else {
-        const ordinal = (d.ordinals[ev.label.name] ?? 0) + 1;
-        d.ordinals = { ...d.ordinals, [ev.label.name]: ordinal };
         d.agents[id] = {
           ...baseFor(id, parentId, ev.label),
-          ordinal,
+          ordinal: nextOrdinal(d, ev.label.name),
           status: "meeting",
           spot: "meeting",
           desk: null,
@@ -217,16 +266,7 @@ export function applyEvent(
       break;
     }
     case "subagent.end": {
-      const child = d.agents[id];
-      if (!child || child.parentId === null) return ignore;
-      const parentId = child.parentId;
-      d.agents = removeAgentTree(d.agents, id).agents;
-      d.changes.push({ type: "leave", id });
-      const parent = d.agents[parentId];
-      if (parent && parent.status === "meeting" && childrenOf(d.agents, parentId).length === 0) {
-        d.agents[parentId] = setStatus(parent, "active", now, { ...ev, label: parent.label });
-        d.changes.push({ type: "upsert", id: parentId });
-      }
+      if (!endChild(id)) return ignore;
       break;
     }
     default: {
@@ -235,7 +275,8 @@ export function applyEvent(
       if (existing) {
         d.agents[id] = setStatus(existing, status, now, ev);
       } else {
-        if (!admit(d, baseFor(id, null, ev.label), status, now)) return ignore;
+        if (!makeRoom(d, 1, null, now)) return ignore;
+        admit(d, baseFor(id, null, ev.label), status, now);
         if (ev.detail) d.agents[id].detail = ev.detail;
       }
       d.changes.push({ type: "upsert", id });

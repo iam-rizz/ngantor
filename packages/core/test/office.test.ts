@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { NgantorEvent } from "../src/event";
 import type { OfficeState } from "../src/office";
-import { applyEvent, DESK_COUNT, emptyOffice, MAX_AGENTS, RECENT_LIMIT } from "../src/office";
+import {
+  applyEvent,
+  DESK_COUNT,
+  emptyOffice,
+  MAX_AGENTS,
+  RECENT_LIMIT,
+  removeAgentTree,
+} from "../src/office";
 
 const ev = (over: Partial<NgantorEvent> & { agentId: string }): NgantorEvent => ({
   v: 1,
@@ -219,14 +226,16 @@ describe("applyEvent", () => {
   });
 
   it("agents with children are not evicted", () => {
-    let s = fill(8);
+    let s = fill(7);
     s = applyEvent(
       s,
       ev({ agentId: "k", parentId: "a0", kind: "subagent.start", label: { name: "Asisten · X" } }),
       150,
     ).state;
+    expect(Object.keys(s.agents)).toHaveLength(8);
     const r = applyEvent(s, start("n"), 1000);
     expect(r.state.agents.a0).toBeDefined();
+    expect(r.state.agents.k).toBeDefined();
     expect(r.state.agents.a1).toBeUndefined();
   });
 
@@ -278,5 +287,146 @@ describe("applyEvent", () => {
     applyEvent(s, ev({ agentId: "p", activity: "coding" }), 12);
     applyEvent(s, start("z"), 13);
     expect(s).toEqual(snap);
+  });
+
+  it("creates unknown parent on subagent.start", () => {
+    const r = applyEvent(
+      emptyOffice(),
+      ev({
+        agentId: "c",
+        parentId: "p",
+        kind: "subagent.start",
+        label: { name: "Asisten · Explore", project: "proj" },
+      }),
+      5,
+    );
+    expect(r.state.agents.p).toMatchObject({
+      label: { name: "Claude", project: "proj" },
+      status: "meeting",
+      desk: 0,
+      parentId: null,
+    });
+    expect(r.state.agents.c).toMatchObject({ parentId: "p", desk: null, spot: "meeting" });
+    expect(r.changes).toEqual(
+      expect.arrayContaining([
+        { type: "upsert", id: "p" },
+        { type: "upsert", id: "c" },
+      ]),
+    );
+  });
+
+  it("subagent.start dropped when full and all protected", () => {
+    const s = fill(8, "waiting");
+    const r = applyEvent(
+      s,
+      ev({ agentId: "k", parentId: "a0", kind: "subagent.start", label: { name: "Asisten · X" } }),
+      1000,
+    );
+    expect(r.changes).toEqual([]);
+    expect(r.state).toEqual(s);
+    expect(r.state.agents.a0?.status).toBe("waiting");
+  });
+
+  it("subagent.start with unknown parent needs two slots", () => {
+    const s = fill(7, "waiting");
+    const r = applyEvent(
+      s,
+      ev({
+        agentId: "k",
+        parentId: "ghost",
+        kind: "subagent.start",
+        label: { name: "Asisten · X" },
+      }),
+      1000,
+    );
+    expect(r.changes).toEqual([]);
+    expect(r.state).toEqual(s);
+  });
+
+  it("subagent counts toward the 8-character cap", () => {
+    let s = fill(7);
+    s = applyEvent(
+      s,
+      ev({ agentId: "k", parentId: "a0", kind: "subagent.start", label: { name: "Asisten · X" } }),
+      500,
+    ).state;
+    expect(Object.keys(s.agents)).toHaveLength(8);
+    const r = applyEvent(s, start("n"), 1000);
+    expect(Object.keys(r.state.agents)).toHaveLength(8);
+    expect(r.state.agents.n).toBeDefined();
+    expect(r.state.agents.a1).toBeUndefined();
+    // the child itself is not waiting/error, so it is the only evictable seat
+    const w = fill(7, "waiting");
+    const full = applyEvent(
+      w,
+      ev({ agentId: "k", parentId: "a0", kind: "subagent.start", label: { name: "Asisten · X" } }),
+      500,
+    ).state;
+    expect(full.agents.k).toBeDefined();
+    const swapped = applyEvent(full, start("n"), 1000);
+    expect(swapped.state.agents.k).toBeUndefined();
+    expect(swapped.state.agents.n).toBeDefined();
+  });
+
+  it("subagent.start and end keep the parent's own detail", () => {
+    let s = run([[ev({ agentId: "p", kind: "session.start", detail: { who: "parent" } }), 1]]);
+    s = applyEvent(
+      s,
+      ev({
+        agentId: "c",
+        parentId: "p",
+        kind: "subagent.start",
+        label: { name: "Asisten · A" },
+        detail: { who: "child" },
+      }),
+      2,
+    ).state;
+    expect(s.agents.p?.detail).toEqual({ who: "parent" });
+    expect(s.agents.c?.detail).toEqual({ who: "child" });
+    s = applyEvent(
+      s,
+      ev({ agentId: "c", parentId: "p", kind: "subagent.end", detail: { who: "child-end" } }),
+      3,
+    ).state;
+    expect(s.agents.p?.detail).toEqual({ who: "parent" });
+    expect(s.agents.p?.status).toBe("active");
+  });
+
+  it("session.end for a subagent id behaves like subagent.end", () => {
+    let s = twoKids();
+    s = applyEvent(s, ev({ agentId: "c1", kind: "session.end" }), 4).state;
+    expect(s.agents.c1).toBeUndefined();
+    expect(s.agents.p?.status).toBe("meeting");
+    const r = applyEvent(s, ev({ agentId: "c2", kind: "session.end" }), 5);
+    expect(r.changes).toEqual([
+      { type: "leave", id: "c2" },
+      { type: "upsert", id: "p" },
+    ]);
+    expect(r.state.agents.p).toMatchObject({ status: "active", spot: "desk", desk: 0 });
+  });
+});
+
+describe("removeAgentTree", () => {
+  it("removes parent and children, returns ids, frees desks, does not mutate", () => {
+    const s = run([
+      [start("p"), 1],
+      [start("q"), 2],
+      [
+        ev({
+          agentId: "c1",
+          parentId: "p",
+          kind: "subagent.start",
+          label: { name: "Asisten · A" },
+        }),
+        3,
+      ],
+    ]);
+    const snap = structuredClone(s.agents);
+    const r = removeAgentTree(s.agents, "p");
+    expect(s.agents).toEqual(snap);
+    expect(r.removed.sort()).toEqual(["c1", "p"]);
+    expect(Object.keys(r.agents)).toEqual(["q"]);
+    expect(Object.values(r.agents).some((a) => a.desk === 0)).toBe(false);
+    expect(removeAgentTree(s.agents, "nope")).toEqual({ agents: s.agents, removed: [] });
   });
 });
