@@ -1,0 +1,20 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/home/user/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000a1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "ls /nope",
+    "description": "List nonexistent path to check error output"
+  },
+  "tool_use_id": "toolu_01GkLMSQ8vPW6juNN4n2vEJn",
+  "error": "Exit code 2\nls: cannot access '/nope': No such file or directory",
+  "is_interrupt": false,
+  "duration_ms": 631
+}

@@ -1,0 +1,30 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/home/user/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000a1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+    "description": "Read and grep a.txt",
+    "prompt": "Read /home/user/project/a.txt and grep it for the word \"world\". Report in one line: whether \"world\" was found and the matching line content. Do not modify any files.",
+    "subagent_type": "Explore"
+  },
+  "tool_response": {
+    "isAsync": true,
+    "status": "async_launched",
+    "agentId": "a732726a02f111ff3",
+    "description": "Read and grep a.txt",
+    "resolvedModel": "claude-haiku-5-5",
+    "prompt": "Read /home/user/project/a.txt and grep it for the word \"world\". Report in one line: whether \"world\" was found and the matching line content. Do not modify any files.",
+    "outputFile": "/tmp/claude-0/-home-user-project/00000000-0000-4000-8000-000000000001/tasks/a732726a02f111ff3.output",
+    "canReadOutputFile": true,
+    "canContinueAgent": true
+  },
+  "tool_use_id": "toolu_0135U2wN43XDkP7vANuDfg49",
+  "duration_ms": 33
+}

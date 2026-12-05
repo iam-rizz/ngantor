@@ -1,0 +1,15 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/home/user/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000a1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "All five steps are done.\n\n1. **Read a.txt:** It contained `hello` on line 1 and an empty line 2.\n2. **Edit:** Replaced `hello` with `world`.\n3. **`ls /nope`:** Failed as expected with exit code 2 (`No such file or directory`).\n4. **Explore agent, grep for \"world\":** Found on line 1, matching line `world`. This ran in the background, so I got its result after the later steps had already run.\n5. **Two parallel Explore agents, each reading a.txt:** Both reported the file contains `world` and an empty second line, and neither modified it.",
+  "background_tasks": [],
+  "session_crons": []
+}

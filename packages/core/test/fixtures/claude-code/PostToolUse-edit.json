@@ -1,0 +1,40 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/home/user/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000a1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/home/user/project/a.txt",
+    "old_string": "hello",
+    "new_string": "world",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "/home/user/project/a.txt",
+    "oldString": "hello",
+    "newString": "world",
+    "originalFile": "hello\n",
+    "structuredPatch": [
+      {
+        "oldStart": 1,
+        "oldLines": 1,
+        "newStart": 1,
+        "newLines": 1,
+        "lines": [
+          "-hello",
+          "+world"
+        ]
+      }
+    ],
+    "userModified": false,
+    "replaceAll": false
+  },
+  "tool_use_id": "toolu_015QEP9vfkAq7vqc5bE9aJ39",
+  "duration_ms": 38
+}

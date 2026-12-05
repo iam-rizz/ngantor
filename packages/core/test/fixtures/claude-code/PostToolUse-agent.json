@@ -1,0 +1,87 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "/home/user/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000a1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+    "description": "Read a.txt (copy 2)",
+    "prompt": "Read /home/user/project/a.txt and report its contents briefly. Do not modify any files.",
+    "subagent_type": "Explore",
+    "run_in_background": false
+  },
+  "tool_response": {
+    "status": "completed",
+    "prompt": "Read /home/user/project/a.txt and report its contents briefly. Do not modify any files.",
+    "agentId": "a13ccabc78bc8ccd1",
+    "agentType": "Explore",
+    "toolsUsed": [
+      "Read"
+    ],
+    "harnessNoteCount": 0,
+    "harnessTailCount": 0,
+    "adviceNotes": [],
+    "harnessSectionHash": "b735fc47499154a8",
+    "content": [
+      {
+        "type": "text",
+        "text": "The file `/home/user/project/a.txt` contains one line: `world`, followed by an empty second line. I did not modify it."
+      }
+    ],
+    "resolvedModel": "claude-haiku-5-5",
+    "totalDurationMs": 2570,
+    "totalTokens": 27572,
+    "totalToolUseCount": 1,
+    "usage": {
+      "output_tokens_details": {
+        "thinking_tokens": 169
+      },
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 3395,
+      "cache_read_input_tokens": 23952,
+      "output_tokens": 223,
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 3395
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 223,
+          "cache_read_input_tokens": 23952,
+          "cache_creation_input_tokens": 3395,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 3395,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "toolStats": {
+      "readCount": 1,
+      "searchCount": 0,
+      "bashCount": 0,
+      "editFileCount": 0,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "otherToolCount": 0
+    },
+    "canContinueAgent": true
+  },
+  "tool_use_id": "toolu_01FYh5ZHbu84x1zJDG7AWrGP",
+  "duration_ms": 2571
+}
