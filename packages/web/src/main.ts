@@ -2,11 +2,14 @@ import "./style.css";
 import { login, logout } from "./auth";
 import { connect, defaultWsUrl } from "./client";
 import { openLoginModal, renderAuthControl } from "./login";
+import { type OfficeMap, parseOfficeMap } from "./map";
 import { renderPanel } from "./panel";
-import { stageHeight, startOffice } from "./scene";
+import { type Office, stageHeight, startOffice } from "./scene";
 import { Store } from "./store";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
+const MAP_FAILED_TEXT = "Peta kantor gagal dimuat.";
+const MAP_URL = "/map/office.json";
 
 function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -23,11 +26,22 @@ const auth = byId("auth");
 
 const store = new Store();
 let selected: string | null = null;
+let officeMap: OfficeMap | null = null;
+let office: Office | null = null;
 
-const fitStage = () => {
-  stage.style.height = `${stageHeight(stage.clientWidth)}px`;
+// One banner element serves both messages; a dropped connection is the more urgent one.
+let reconnecting = false;
+let mapFailed = false;
+const showBanner = () => {
+  const text = reconnecting ? RECONNECT_TEXT : mapFailed ? MAP_FAILED_TEXT : "";
+  banner.textContent = text;
+  banner.hidden = text === "";
 };
-fitStage();
+
+// Until the map is known the stage keeps its CSS height.
+const fitStage = () => {
+  if (officeMap) stage.style.height = `${stageHeight(stage.clientWidth, officeMap)}px`;
+};
 new ResizeObserver(fitStage).observe(stage);
 
 const render = () => {
@@ -44,11 +58,38 @@ const render = () => {
 
 const select = (id: string | null) => {
   selected = id;
-  office.select(id);
+  office?.select(id);
   render();
 };
 
-const office = startOffice({ parent: stage, tags: byId("tags"), store, onSelect: select });
+async function loadMap(): Promise<{ map: OfficeMap; json: unknown }> {
+  const res = await fetch(MAP_URL);
+  if (!res.ok) throw new Error(`${MAP_URL}: HTTP ${res.status}`);
+  const json: unknown = await res.json();
+  return { map: parseOfficeMap(json), json };
+}
+
+// The panel and the live connection do not wait for the map, and keep working if it fails.
+loadMap().then(
+  ({ map, json }) => {
+    officeMap = map;
+    fitStage();
+    office = startOffice({
+      parent: stage,
+      tags: byId("tags"),
+      store,
+      onSelect: select,
+      map,
+      mapJson: json,
+    });
+    office.select(selected);
+  },
+  (err: unknown) => {
+    console.error("office map failed to load", err);
+    mapFailed = true;
+    showBanner();
+  },
+);
 
 // Dropping stale state first avoids flashing the old detail (or the old view) until the new snapshot lands.
 const switchSession = () => {
@@ -90,11 +131,11 @@ const client = connect({
     live.dataset.state = status;
     // "connecting" follows "reconnecting" on every retry, so only "open" clears the banner.
     if (status === "reconnecting") {
-      banner.textContent = RECONNECT_TEXT;
-      banner.hidden = false;
+      reconnecting = true;
+      showBanner();
     } else if (status === "open") {
-      banner.textContent = "";
-      banner.hidden = true;
+      reconnecting = false;
+      showBanner();
     }
   },
 });

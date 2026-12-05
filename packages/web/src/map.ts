@@ -1,4 +1,5 @@
-import type { SpotList, Tile } from "../scripts/default-office";
+export type Tile = [number, number];
+export type SpotList = "shelf" | "meeting" | "sofa" | "coffee";
 
 export const DESK_COUNT = 8;
 const TILE_PX = 16;

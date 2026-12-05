@@ -1,9 +1,9 @@
 import type Phaser from "phaser";
-import { drawIcon, drawPerson, drawTile, type Icon, type Pose, type Rect, TILE } from "./art";
-import { FLOOR_PLAN, MAP } from "./layout";
+import { drawIcon, drawPerson, type Icon, type Pose, type Rect, TILE } from "./art";
 
 export type { Icon, Pose };
-// Every texture is drawn with Graphics (primitives live in art.ts): no image files, no third-party art (see CREDITS.md).
+// Character, screen and icon textures are drawn with Graphics (primitives live in art.ts); the office
+// itself comes from the self-made Tiled map in public/map. No third-party art (see CREDITS.md).
 
 export const SHIRTS = [
   0xe07a4f, 0xc95b8a, 0x5b8bd6, 0x7a9e3f, 0xd4a72c, 0x8e6cc4, 0x3fa7a0, 0xb5543c,
@@ -13,7 +13,6 @@ export type Variant = (typeof VARIANTS)[number];
 
 export const personKey = (v: Variant, pose: Pose) => `p-${v}-${pose}`;
 export const iconKey = (i: Icon) => `b-${i}`;
-export const OFFICE_KEY = "office";
 export const SELECT_KEY = "select";
 export const SCREEN_KEYS = {
   off: "screen-off",
@@ -46,12 +45,6 @@ export function registerTextures(scene: Phaser.Scene): void {
     draw();
     g.generateTexture(key, w, h);
   };
-
-  bake(OFFICE_KEY, MAP.w * TILE, MAP.h * TILE, () => {
-    for (let y = 0; y < MAP.h; y++) {
-      for (let x = 0; x < MAP.w; x++) drawTile(R, x, y, FLOOR_PLAN);
-    }
-  });
 
   const { w, h } = SCREEN_SIZE;
   bake(SCREEN_KEYS.off, w, h, () => R(0, 0, w, h, 0x3a3f4b));

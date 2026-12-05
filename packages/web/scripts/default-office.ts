@@ -1,5 +1,6 @@
-export type Tile = [number, number];
-export type SpotList = "shelf" | "meeting" | "sofa" | "coffee";
+import type { SpotList, Tile } from "../src/map";
+
+export type { SpotList, Tile };
 
 // One character per tile, drawn by art.ts. Rows 0-9 follow the approved mockup;
 // row 9 holds the two extra desks and the door moved down one row to make room.
