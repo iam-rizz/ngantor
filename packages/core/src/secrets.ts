@@ -3,7 +3,9 @@ const MASK = "***";
 // Names are matched once as a plain [\w-]+ run and judged in a callback. A keyword inside a
 // leading [\w-]* would backtrack cubically on adversarial input.
 const NAME_START = String.raw`(?<![\w-])`;
-const VALUE = String.raw`"[^"]*"|'[^']*'|[^\s&"']+`;
+// A bare run may continue into quoted segments, and a stray unterminated quote swallows the rest of
+// the token, so `token=abc"def` cannot leak `def`.
+const VALUE = String.raw`(?:"[^"]*"|'[^']*'|[^\s&"'])+(?:["'][^\s&]*)?|["'][^\s&]*`;
 
 const hasSecretWord = (name: string): boolean => {
   const n = name.toLowerCase().replace(/^-+/, "");
@@ -41,7 +43,7 @@ export function maskSecrets(s: string): string {
   let out = s;
   for (const [re, to] of PATTERNS) out = out.replace(re, to);
   out = out.replace(
-    new RegExp(String.raw`${NAME_START}(--[\w-]+)([ \t]+)(?!-)[^\s"']+`, "g"),
+    new RegExp(String.raw`${NAME_START}(--[\w-]+)([ \t]+)(?!-)(?:${VALUE})`, "g"),
     (m, name: string, sp: string) => (hasSecretWord(name) ? `${name}${sp}${MASK}` : m),
   );
   out = maskAssignments(out);

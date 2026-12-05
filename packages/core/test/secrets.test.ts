@@ -76,7 +76,21 @@ describe("maskSecrets", () => {
     expect(out).toContain("***");
   });
 
-  it.each([["--token"], ["a-token"], ["x-"], ["KEY="], ["Authorization: "], ["https://"], ["sk-"]])(
+  it.each([
+    ["abc def", 'curl --token "abc def" url'],
+    ["abc def", "curl --api-token 'abc def' url"],
+    ["a b", 'run --key "a b"'],
+    ["multi word secret", "x --secret 'multi word secret' y"],
+    ["def", 'token=abc"def'],
+    ["def", "token=abc'def"],
+    ["def", 'TOKEN=abc"def" rest'],
+  ])("masks quoted and quote-embedded values: %s in %s", (secret, input) => {
+    const out = maskSecrets(input);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("***");
+  });
+
+  it.each([["--token"], ["--token \""], ["--key '"], ["token=a\""], ["a-token"], ["x-"], ["KEY="], ["Authorization: "], ["https://"], ["sk-"]])(
     "handles 20 KB adversarial input under 50 ms (%s)",
     (unit) => {
       const input = unit.repeat(Math.ceil(20_000 / unit.length));
