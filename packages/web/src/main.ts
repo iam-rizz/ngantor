@@ -6,15 +6,15 @@ import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
 import { runLogout } from "./session";
+import { setShirtPalette } from "./sprites";
 import { Store } from "./store";
+import { applyTheme, DEFAULT_THEME, loadTheme } from "./theme";
 import { headerText, titleText, waitingCount } from "./waiting";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
 const MAP_FAILED_TEXT = "Peta kantor gagal dimuat.";
 const MAP_URL = "/map/office.json";
 const WAITING_REFRESH_MS = 30_000;
-// Task 5 replaces this with the theme name.
-const OFFICE_NAME = "Ngantor";
 
 function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -35,6 +35,7 @@ const store = new Store();
 let selected: string | null = null;
 let officeMap: OfficeMap | null = null;
 let office: Office | null = null;
+let officeName = DEFAULT_THEME.name;
 
 // The map error is permanent for this page load, so it sits in the page flow instead of the
 // floating banner, which is kept for the passing reconnect notice.
@@ -68,7 +69,7 @@ const render = () => {
   renderAuthControl(auth, { mode: store.mode, user: store.user });
   const waiting = waitingCount(store.agents.values());
   count.textContent = headerText(store.agents.size, waiting);
-  document.title = titleText(OFFICE_NAME, waiting);
+  document.title = titleText(officeName, waiting);
   if (waiting > 0 && waitingTimer === undefined) {
     waitingTimer = setInterval(render, WAITING_REFRESH_MS);
   } else if (waiting === 0 && waitingTimer !== undefined) {
@@ -83,9 +84,16 @@ const select = (id: string | null) => {
   render();
 };
 
-// The panel and the live connection do not wait for the map, and keep working if it fails.
-fetchOfficeMap((url) => fetch(url), MAP_URL)
-  .then(({ map, json }) => {
+// The panel and the live connection do not wait for the map or the theme, and keep working if
+// either fails. Textures are baked when the scene starts, so the palette must be set before then.
+const themeReady = loadTheme((url, init) => fetch(url, init)).then((theme) => {
+  officeName = theme.name;
+  setShirtPalette(theme.uniforms);
+  applyTheme(document, theme);
+  render();
+});
+Promise.all([fetchOfficeMap((url) => fetch(url), MAP_URL), themeReady])
+  .then(([{ map, json }]) => {
     officeMap = map;
     fitStage();
     office = startOffice({

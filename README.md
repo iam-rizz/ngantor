@@ -91,6 +91,45 @@ Do **not** run `npm run export-map` after editing in Tiled. That script regenera
 npm run export-map -w packages/web   # overwrites office.json and tileset.png with the default office
 ```
 
+## Customizing
+
+### theme.json
+
+Edit `packages/web/public/theme.json` to rename the office and recolor it. The page reads it on load, so there is no build step for the file itself.
+
+```json
+{
+  "v": 1,
+  "name": "Ngantor",
+  "accent": "#e4572e",
+  "uniforms": [
+    "#e07a4f",
+    "#c95b8a",
+    "#5b8bd6",
+    "#7a9e3f",
+    "#d4a72c",
+    "#8e6cc4",
+    "#3fa7a0",
+    "#b5543c"
+  ]
+}
+```
+
+- `v`: must be `1`. Any other value makes the page use all the defaults.
+- `name`: the office name, 1 to 40 characters. It shows in the header and the tab title. It is always rendered as plain text.
+- `accent`: a `#rrggbb` colour for the brand dot, buttons and focus rings. Keep it readable on both the light and dark backgrounds (contrast of at least 3:1); a weaker colour still applies, but the browser console warns.
+- `uniforms`: 1 to 8 `#rrggbb` colours for the shirts of the desk workers. Extra colours beyond 8 are ignored, and fewer than 8 repeat around the desks.
+
+Each field is checked on its own. A bad field falls back to its default and logs a warning in the browser console, and the other fields still apply. The colours for waiting and for errors are fixed and cannot be themed.
+
+### Office map
+
+To replace the layout, edit `packages/web/public/map/office.json` and `packages/web/public/map/tileset.png` as described in "Editing the office map" above, and keep its object layers (`spots` with the desk, door, shelf, meeting, sofa and coffee points).
+
+### Redeploying
+
+After changing `theme.json` or the map, redeploy the web client the same way you deployed it (on Cloudflare, rebuild the web client and run your usual `wrangler deploy`; on a VPS, rebuild and restart). Open the page again with a hard refresh if your browser still shows the old look.
+
 ## Made with Ngantor
 
 The side panel carries a small "Made with Ngantor" badge that links back to this repository. If you self-host, please leave it in.

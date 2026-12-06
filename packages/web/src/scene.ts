@@ -11,8 +11,8 @@ import {
   registerTextures,
   SCREEN_KEYS,
   SELECT_KEY,
-  SHIRTS,
   screenPos,
+  shirtPalette,
   type Variant,
 } from "./sprites";
 import type { Store, StoreEvent } from "./store";
@@ -97,7 +97,7 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 const variantFor = (a: PublicAgent): Variant => {
   if (a.parentId !== null) return "sub";
   if (a.desk === null) return "guest";
-  return `s${a.desk % SHIRTS.length}` as Variant;
+  return `s${a.desk % shirtPalette().length}` as Variant;
 };
 
 const tagText = (a: PublicAgent) => (a.project ? `${a.name} · ${a.project}` : a.name);

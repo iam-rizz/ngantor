@@ -8,8 +8,20 @@ export type { Icon, Pose };
 export const SHIRTS = [
   0xe07a4f, 0xc95b8a, 0x5b8bd6, 0x7a9e3f, 0xd4a72c, 0x8e6cc4, 0x3fa7a0, 0xb5543c,
 ] as const;
-export const VARIANTS = [...SHIRTS.map((_, i) => `s${i}`), "sub", "guest"] as const;
+const MAX_SHIRT_SLOTS = 8;
+// Slots are fixed at the maximum so the Variant type stays static; a shorter palette wraps around.
+export const VARIANTS = [
+  ...Array.from({ length: MAX_SHIRT_SLOTS }, (_, i) => `s${i}` as const),
+  "sub",
+  "guest",
+] as const;
 export type Variant = (typeof VARIANTS)[number];
+
+let palette: readonly number[] = SHIRTS;
+export const setShirtPalette = (colors: readonly number[]): void => {
+  if (colors.length > 0) palette = colors;
+};
+export const shirtPalette = (): readonly number[] => palette;
 
 export const personKey = (v: Variant, pose: Pose) => `p-${v}-${pose}`;
 export const iconKey = (i: Icon) => `b-${i}`;
@@ -58,7 +70,7 @@ export function registerTextures(scene: Phaser.Scene): void {
   bake(SELECT_KEY, 12, 3, () => R(0, 0, 12, 3, 0xe4572e));
 
   VARIANTS.forEach((v, i) => {
-    const shirt = v === "sub" ? 0x1f8f8f : v === "guest" ? 0x8a8d94 : SHIRTS[i];
+    const shirt = v === "sub" ? 0x1f8f8f : v === "guest" ? 0x8a8d94 : palette[i % palette.length];
     for (const pose of ["front0", "front1", "back"] as const) {
       bake(personKey(v, pose), TILE, TILE, () => drawPerson(R, shirt, pose, v === "sub"));
     }
