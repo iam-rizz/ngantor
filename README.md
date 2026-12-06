@@ -6,7 +6,7 @@
 
 Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
 
-It is open source (MIT) and self-hostable. Version 0.1b ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
+It is open source (MIT) and self-hostable. Version 0.1c ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding. New in 0.1c: stronger secret masking for multi-line values, a WebSocket heartbeat, login refused over plain http, visible logout errors and stacked name tags.
 
 ## Privacy model
 

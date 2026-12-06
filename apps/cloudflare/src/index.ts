@@ -68,7 +68,9 @@ export const isSecure = (req: Request): boolean => new URL(req.url).protocol ===
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-// Hostname comes from the parsed request URL only; Host and X-Forwarded-* headers are never consulted.
+// The Worker trusts the platform-provided request URL. In workerd its hostname comes from the Host
+// header, so this is not proof of a local client, but a real browser never sends `Host: localhost` to a
+// public hub. X-Forwarded-* headers are never consulted.
 export const isLoopback = (url: URL): boolean => LOOPBACK_HOSTS.has(url.hostname);
 
 // A browser always sends Origin on cross-site POSTs; its absence means a non-browser client.
