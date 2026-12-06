@@ -6,7 +6,7 @@
 
 Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
 
-It is open source (MIT) and self-hostable. Version 0.1c ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding. New in 0.1c: stronger secret masking for multi-line values, a WebSocket heartbeat, login refused over plain http, visible logout errors and stacked name tags.
+It is open source (MIT) and self-hostable. Version 0.2 ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and adapters for Claude Code and Hermes. Claude Code and Hermes are only text labels in the UI, there is no vendor branding. New in 0.2: Hermes agents through a signed webhook, a "waiting for you" list with a counter in the header and tab title, a `theme.json` for office name, accent and uniforms, and fixes for duplicate name numbers and an unbounded `recent` buffer.
 
 ## Privacy model
 
@@ -56,6 +56,8 @@ These steps use the repository checkout. Package names below are what the packag
    ```
 
    Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); a TLS-terminating proxy in front of the hub must forward the original https scheme.
+
+5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. Set `NGANTOR_HERMES_SECRET` on the hub and follow [adapters/hermes/README.md](adapters/hermes/README.md).
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
@@ -146,8 +148,8 @@ npm run e2e                                     # builds, starts wrangler dev, r
 ## Roadmap
 
 - **0.1a**: public office, Cloudflare hub, Claude Code adapter.
-- **0.1b** (this release): single-account login, detail panel for logged-in viewers, Tiled map.
-- **0.2**: Hermes adapter.
+- **0.1b**: single-account login, detail panel for logged-in viewers, Tiled map.
+- **0.2** (this release): Hermes webhook, "waiting for you" view, `theme.json`.
 - **0.3**: Bun and Docker hub for VPS hosting.
 
 ## License
