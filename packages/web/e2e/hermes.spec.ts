@@ -2,6 +2,14 @@ import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { E2E_HERMES_SECRET } from "./constants";
 
+// A non-default profile, so the check below can prove it never reaches a public id.
+const PROFILE = "e2e-acme-client";
+
+// Strips every agent `name`: this hub runs with NGANTOR_PUBLIC_LABELS=project, where the public name
+// "Hermes · <profile>" is by design. Generic mode, which hides it, is covered in core redact tests.
+const withoutNames = (frame: string) =>
+  JSON.stringify(JSON.parse(frame), (key, value) => (key === "name" ? undefined : value));
+
 test("office - hermes agent appears from a signed webhook", async ({ page, request }) => {
   const frames: string[] = [];
   page.on("websocket", (ws) => {
@@ -11,7 +19,7 @@ test("office - hermes agent appears from a signed webhook", async ({ page, reque
 
   const body = JSON.stringify({
     hook_event_name: "pre_tool_call",
-    profile: "default",
+    profile: PROFILE,
     tool_name: "terminal",
     tool_input: { command: "ls" },
     session_id: "s1",
@@ -32,5 +40,10 @@ test("office - hermes agent appears from a signed webhook", async ({ page, reque
   await expect(row.getByText("Menjalankan perintah")).toBeVisible();
 
   expect(frames.some((f) => f.includes("Hermes"))).toBe(true);
-  expect(frames.filter((f) => f.includes('"tool":"terminal"'))).toEqual([]);
+  for (const f of frames) {
+    expect(f).not.toContain('"detail"');
+    expect(f).not.toContain('"event":');
+    expect(f).not.toContain('"tool":"terminal"');
+    expect(withoutNames(f)).not.toContain(PROFILE);
+  }
 });

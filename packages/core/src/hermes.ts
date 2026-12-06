@@ -1,3 +1,4 @@
+import { sha256Hex } from "./auth";
 import { timingSafeEqual } from "./bytes";
 import type { Activity, NgantorEvent } from "./event";
 import { maskSecrets } from "./secrets";
@@ -14,18 +15,9 @@ const SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INPUT_KINDS = ["sudo", "clarify", "approval"];
 const DEFAULT_PROFILE = "default";
 const AGENT_ID_PREFIX = "hermes:";
-// parseEvent counts agentId in UTF-16 units.
-const AGENT_ID_MAX_UNITS = 128;
-
-// Cuts by code point so a surrogate pair is never split, bounded in UTF-16 units.
-function cutUnits(s: string, maxUnits: number): string {
-  let out = "";
-  for (const ch of s) {
-    if (out.length + ch.length > maxUnits) break;
-    out += ch;
-  }
-  return out;
-}
+// The id is public, so it carries a hash of the profile rather than the name itself.
+const ID_HEX_CHARS = 12;
+export const HERMES_NAME = "Hermes";
 
 type Payload = Record<string, unknown>;
 
@@ -63,21 +55,22 @@ const lastSegment = (p: string) =>
     .filter((x) => x.length > 0)
     .pop();
 
-export function mapHermes(payload: unknown): HermesResult {
+export async function mapHermes(payload: unknown): Promise<HermesResult> {
   if (!isRecord(payload)) return { kind: "invalid" };
   const hook = str(payload.hook_event_name);
   const ts = str(payload.timestamp);
   if (!hook || !ts) return { kind: "invalid" };
 
-  const profile = cutUnits(
-    cut((str(payload.profile) ?? "").replace(CONTROL_CHARS, ""), FIELD_MAX),
-    AGENT_ID_MAX_UNITS - AGENT_ID_PREFIX.length,
-  );
+  const profile = cut(
+    (str(payload.profile) ?? "").replace(CONTROL_CHARS, "").trim(),
+    FIELD_MAX,
+  ).trimEnd();
   const name = profile.length > 0 ? profile : DEFAULT_PROFILE;
+  const agentId = `${AGENT_ID_PREFIX}${(await sha256Hex(name)).slice(0, ID_HEX_CHARS)}`;
   const cwd = str(payload.cwd);
   const dir = cwd ? lastSegment(cwd.replace(CONTROL_CHARS, "")) : undefined;
   const label: NgantorEvent["label"] = {
-    name: name === DEFAULT_PROFILE ? "Hermes" : `Hermes · ${name}`,
+    name: name === DEFAULT_PROFILE ? HERMES_NAME : `${HERMES_NAME} · ${name}`,
   };
   if (dir) label.project = cut(dir, FIELD_MAX);
 
@@ -89,7 +82,7 @@ export function mapHermes(payload: unknown): HermesResult {
     const event: NgantorEvent = {
       v: 1,
       source: "hermes",
-      agentId: `${AGENT_ID_PREFIX}${name}`,
+      agentId,
       parentId: null,
       kind,
       label,

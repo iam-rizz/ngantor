@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Activity, Kind, NgantorEvent } from "../src/event";
+import { mapHermes } from "../src/hermes";
 import type { AgentState, Change } from "../src/office";
 import { applyEvent, emptyOffice } from "../src/office";
 import {
@@ -262,5 +263,42 @@ describe("redact", () => {
     expect(out).not.toContain(MARK);
     expect(out).not.toContain('"detail"');
     expect(held).toBe(true);
+  });
+});
+
+describe("hermes profile in generic mode", () => {
+  const hermesEvent = async (profile: string) => {
+    const r = await mapHermes({
+      hook_event_name: "pre_tool_call",
+      profile,
+      tool_name: "terminal",
+      cwd: "/home/u/acme-proj",
+      extra: {},
+      timestamp: "2026-12-06T10:00:00Z",
+    });
+    if (r.kind !== "event") throw new Error("expected event");
+    return r.event;
+  };
+
+  it("publishes no profile string anywhere, including the id", async () => {
+    let state = emptyOffice();
+    for (const profile of ["acme-client", "default"]) {
+      state = applyEvent(state, await hermesEvent(profile), 1_000).state;
+    }
+    const snap = publicSnapshot(state, "generic");
+    if (snap.type !== "snapshot") throw new Error("expected snapshot");
+    const text = JSON.stringify(snap);
+    expect(text).not.toContain("acme-client");
+    expect(text).not.toContain("acme");
+    expect(snap.agents.map((a) => a.name).sort()).toEqual(["Hermes 1", "Hermes 2"]);
+    // The detail view still shows the profile.
+    expect(JSON.stringify(detailSnapshot(state, "admin"))).toContain("Hermes · acme-client");
+  });
+
+  it("keeps generic upserts free of the profile", async () => {
+    const r = applyEvent(emptyOffice(), await hermesEvent("acme-client"), 1_000);
+    const text = JSON.stringify(publicMessages(r.state, r.changes, "generic"));
+    expect(text).not.toContain("acme");
+    expect(text).toContain('"name":"Hermes 1"');
   });
 });

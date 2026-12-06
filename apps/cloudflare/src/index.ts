@@ -23,6 +23,8 @@ import { Office } from "./office-do";
 export { Office };
 
 const MAX_BODY_BYTES = 8192;
+// Hermes sends each hook's full kwargs, so pre_llm_call carries the whole conversation.
+const HERMES_MAX_BODY_BYTES = 1_048_576;
 const MAX_LOGIN_BODY_BYTES = 1024;
 const UNKNOWN_IP = "unknown";
 const OFFICE_NAME = "default";
@@ -157,7 +159,7 @@ for (const route of ["claude-code", "generic"] as const) {
 app.post("/ingest/hermes", async (c) => {
   const secret = c.env.NGANTOR_HERMES_SECRET;
   if (!secret || secret.length < HERMES_MIN_SECRET_CHARS) return fail("hermes_disabled", 503);
-  const bytes = await readCappedBytes(c.req.raw);
+  const bytes = await readCappedBytes(c.req.raw, HERMES_MAX_BODY_BYTES);
   if (bytes === null) return fail("too_large", 413);
   const signature = c.req.header(HERMES_SIGNATURE_HEADER) ?? null;
   if (!(await verifyHermesSignature(bytes, signature, secret))) return fail("unauthorized", 401);
@@ -169,7 +171,7 @@ app.post("/ingest/hermes", async (c) => {
   } catch {
     return fail("invalid", 400);
   }
-  const mapped = mapHermes(body);
+  const mapped = await mapHermes(body);
   if (mapped.kind === "invalid") return fail("invalid", 400);
   if (mapped.kind === "ignored") return c.json({ ignored: true }, 202);
 

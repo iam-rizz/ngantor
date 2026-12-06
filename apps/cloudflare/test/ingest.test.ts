@@ -6,6 +6,7 @@ import {
   type OfficeState,
   SESSION_COOKIE,
   type ServerMessage,
+  sha256Hex,
   signSession,
 } from "@ngantor/core";
 import { describe, expect, it } from "vitest";
@@ -214,14 +215,15 @@ describe("hermes", () => {
     const upsert = det.frames
       .map((f) => JSON.parse(f) as ServerMessage)
       .find((m) => m.type === "upsert");
-    expect(JSON.stringify(upsert)).toContain('"hermes:default"');
+    const id = `hermes:${(await sha256Hex("default")).slice(0, 12)}`;
+    expect(JSON.stringify(upsert)).toContain(`"${id}"`);
     expect(JSON.stringify(upsert)).toContain('"command"');
     expect(det.frames.join("")).toContain('"tool":"terminal"');
     for (const f of pub.frames) {
       expect(f).not.toContain('"detail"');
       expect(f).not.toContain("terminal");
     }
-    expect(Object.keys((await storedState())?.agents ?? {})).toContain("hermes:default");
+    expect(Object.keys((await storedState())?.agents ?? {})).toContain(id);
     det.ws.close();
     pub.ws.close();
   });
@@ -241,10 +243,51 @@ describe("hermes", () => {
     expect(await res.json()).toEqual({ error: "stale_event" });
   });
 
-  it("returns 413 for an oversized body before checking the signature", async () => {
-    const res = await hermes("x".repeat(8193), { "x-hermes-signature-256": "sha256=bad" });
+  it("returns 413 above the 1 MiB Hermes cap, before checking the signature", async () => {
+    const res = await hermes("x".repeat(1_048_577), { "x-hermes-signature-256": "sha256=bad" });
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: "too_large" });
+  });
+
+  it("returns 413 for a chunked body above the cap without a content-length", async () => {
+    const chunk = new TextEncoder().encode("x".repeat(65_536));
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(ctrl) {
+        if (sent >= 17) return ctrl.close();
+        sent++;
+        ctrl.enqueue(chunk);
+      },
+    });
+    const res = await worker.fetch(
+      new Request("https://hub.test/ingest/hermes", {
+        method: "POST",
+        headers: { "x-hermes-signature-256": "sha256=bad" },
+        body,
+        // @ts-expect-error duplex is required for a streaming body in workerd but missing from the type
+        duplex: "half",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(413);
+  });
+
+  it("accepts a signed pre_llm_call that carries a large conversation", async () => {
+    const turn = { role: "user", content: "y".repeat(1000) };
+    const res = await signed(
+      payload({
+        hook_event_name: "pre_llm_call",
+        profile: "big-convo",
+        tool_name: null,
+        tool_input: null,
+        extra: { user_message: "halo", conversation_history: Array(200).fill(turn) },
+      }),
+    );
+    expect(res.status).toBe(202);
+    const agents = Object.values((await storedState())?.agents ?? {});
+    const agent = agents.find((a) => a.label.name === "Hermes · big-convo");
+    expect(agent?.status).toBe("message");
   });
 
   it("gives 400 invalid, never 401 or 500, for a signed body that is not UTF-8", async () => {

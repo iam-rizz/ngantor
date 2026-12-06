@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sha256Hex } from "../src/auth";
 import { parseEvent } from "../src/event";
 import { HERMES_MIN_SECRET_CHARS, mapHermes, verifyHermesSignature } from "../src/hermes";
 
@@ -15,11 +16,13 @@ const p = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const ev = (over: Record<string, unknown> = {}) => {
-  const r = mapHermes(p(over));
+const ev = async (over: Record<string, unknown> = {}) => {
+  const r = await mapHermes(p(over));
   if (r.kind !== "event") throw new Error(`expected event, got ${r.kind}`);
   return r.event;
 };
+
+const hid = async (profile: string) => `hermes:${(await sha256Hex(profile)).slice(0, 12)}`;
 
 describe("mapHermes events", () => {
   const rows: [string, string, string | undefined][] = [
@@ -35,12 +38,12 @@ describe("mapHermes events", () => {
     ["api_request_error", "error", undefined],
   ];
   for (const [hook, kind, activity] of rows) {
-    it(`${hook} -> ${kind}${activity ? `/${activity}` : ""}`, () => {
-      const e = ev({ hook_event_name: hook });
+    it(`${hook} -> ${kind}${activity ? `/${activity}` : ""}`, async () => {
+      const e = await ev({ hook_event_name: hook });
       expect(e.kind).toBe(kind);
       expect(e.activity).toBe(activity);
       expect(e.source).toBe("hermes");
-      expect(e.agentId).toBe("hermes:default");
+      expect(e.agentId).toBe(await hid("default"));
       expect(e.parentId).toBeNull();
       expect(e.label).toEqual({ name: "Hermes", project: "proj" });
       expect(e.v).toBe(1);
@@ -49,8 +52,8 @@ describe("mapHermes events", () => {
   }
 
   for (const hook of ["post_tool_call", "post_llm_call", "on_banana"]) {
-    it(`${hook} is ignored`, () => {
-      expect(mapHermes(p({ hook_event_name: hook }))).toEqual({ kind: "ignored" });
+    it(`${hook} is ignored`, async () => {
+      expect(await mapHermes(p({ hook_event_name: hook }))).toEqual({ kind: "ignored" });
     });
   }
 });
@@ -71,8 +74,8 @@ describe("mapHermes pre_tool_call", () => {
     [null, "tool"],
   ];
   for (const [tool, activity] of cases) {
-    it(`${tool} -> ${activity}`, () => {
-      const e = ev({ hook_event_name: "pre_tool_call", tool_name: tool });
+    it(`${tool} -> ${activity}`, async () => {
+      const e = await ev({ hook_event_name: "pre_tool_call", tool_name: tool });
       expect(e.kind).toBe("activity");
       expect(e.activity).toBe(activity);
     });
@@ -80,55 +83,66 @@ describe("mapHermes pre_tool_call", () => {
 });
 
 describe("mapHermes fields", () => {
-  it("uses the profile in agentId and label", () => {
-    const e = ev({ profile: "work" });
-    expect(e.agentId).toBe("hermes:work");
+  it("hashes the profile into agentId and keeps it in the label", async () => {
+    const e = await ev({ profile: "work" });
+    expect(e.agentId).toBe(await hid("work"));
+    expect(e.agentId).toMatch(/^hermes:[0-9a-f]{12}$/);
+    expect(e.agentId).not.toContain("work");
     expect(e.label.name).toBe("Hermes · work");
   });
 
-  it("bounds a 300-char profile", () => {
-    expect(ev({ profile: "a".repeat(300) }).agentId.length).toBeLessThanOrEqual(128);
+  it("bounds a 300-char profile", async () => {
+    const e = await ev({ profile: "a".repeat(300) });
+    expect(e.agentId).toMatch(/^hermes:[0-9a-f]{12}$/);
+    expect(Array.from(e.label.name).length).toBeLessThanOrEqual(64 + "Hermes · ".length);
   });
 
-  it("strips control chars from the profile", () => {
-    const e = ev({ profile: "wo\nrk\u0000" });
-    expect(e.agentId).toBe("hermes:work");
+  it("strips control chars from the profile", async () => {
+    const e = await ev({ profile: "wo\nrk\u0000" });
+    expect(e.agentId).toBe(await hid("work"));
     expect(e.label.name).toBe("Hermes · work");
   });
 
-  it("keeps a 64-emoji profile within parseEvent's agentId limit", () => {
-    const e = ev({ profile: "😀".repeat(64) });
-    expect(e.agentId.length).toBeLessThanOrEqual(128);
-    expect(e.agentId).not.toMatch(/[\ud800-\udbff]$/);
+  it("trims the profile", async () => {
+    const e = await ev({ profile: "  work\t" });
+    expect(e.agentId).toBe(await hid("work"));
+    expect(e.label.name).toBe("Hermes · work");
+  });
+
+  it("keeps a 64-emoji profile valid for parseEvent", async () => {
+    const e = await ev({ profile: "😀".repeat(64) });
+    expect(e.agentId).toMatch(/^hermes:[0-9a-f]{12}$/);
     const r = parseEvent(e, new Date("2026-12-06T10:00:00Z"));
     expect(r.ok).toBe(true);
   });
 
-  it("keeps a ../ profile as a plain id", () => {
-    const e = ev({ profile: "../x" });
-    expect(e.agentId).toBe("hermes:../x");
+  it("keeps a ../ profile out of the id", async () => {
+    const e = await ev({ profile: "../x" });
+    expect(e.agentId).toBe(await hid("../x"));
     expect(parseEvent(e, new Date("2026-12-06T10:00:00Z")).ok).toBe(true);
   });
 
-  it("strips control chars from the project", () => {
-    expect(ev({ cwd: "/a/pro\nj\u0000" }).label.project).toBe("proj");
+  it("strips control chars from the project", async () => {
+    expect((await ev({ cwd: "/a/pro\nj\u0000" })).label.project).toBe("proj");
   });
 
-  it("falls back to default for bad profiles", () => {
-    for (const profile of [42, undefined, "", "\n"]) {
-      expect(ev({ profile }).agentId).toBe("hermes:default");
+  it("falls back to default for bad, blank or control-only profiles", async () => {
+    for (const profile of [42, undefined, "", "\n", "   ", " \t\u0000 "]) {
+      const e = await ev({ profile });
+      expect(e.agentId).toBe(await hid("default"));
+      expect(e.label.name).toBe("Hermes");
     }
   });
 
-  it("omits project without cwd and handles windows paths", () => {
-    expect(ev({ cwd: undefined }).label.project).toBeUndefined();
-    expect(ev({ cwd: "C:\\x\\proj\\" }).label.project).toBe("proj");
+  it("omits project without cwd and handles windows paths", async () => {
+    expect((await ev({ cwd: undefined })).label.project).toBeUndefined();
+    expect((await ev({ cwd: "C:\\x\\proj\\" })).label.project).toBe("proj");
   });
 });
 
 describe("mapHermes detail", () => {
-  it("keeps only event and tool for tool calls", () => {
-    const e = ev({
+  it("keeps only event and tool for tool calls", async () => {
+    const e = await ev({
       hook_event_name: "pre_tool_call",
       tool_name: "terminal",
       tool_input: { command: "cat ~/.env token=abc" },
@@ -139,8 +153,8 @@ describe("mapHermes detail", () => {
     expect(s).not.toContain(".env");
   });
 
-  it("keeps only inputKind for human input requests", () => {
-    const e = ev({
+  it("keeps only inputKind for human input requests", async () => {
+    const e = await ev({
       hook_event_name: "on_human_input_request",
       extra: { kind: "clarify", prompt: "secret q" },
     });
@@ -148,42 +162,44 @@ describe("mapHermes detail", () => {
     expect(JSON.stringify(e)).not.toContain("secret q");
   });
 
-  it("omits an unknown inputKind", () => {
-    const e = ev({ hook_event_name: "on_human_input_request", extra: { kind: "nope" } });
+  it("omits an unknown inputKind", async () => {
+    const e = await ev({ hook_event_name: "on_human_input_request", extra: { kind: "nope" } });
     expect(e.detail).toEqual({ event: "on_human_input_request" });
   });
 
-  it("drops an object tool_name and still maps", () => {
-    const e = ev({ hook_event_name: "pre_tool_call", tool_name: { x: 1 } });
+  it("drops an object tool_name and still maps", async () => {
+    const e = await ev({ hook_event_name: "pre_tool_call", tool_name: { x: 1 } });
     expect(e.activity).toBe("tool");
     expect(e.detail).toEqual({ event: "pre_tool_call" });
   });
 
-  it("bounds a 10 KB tool_name", () => {
-    const e = ev({ hook_event_name: "pre_tool_call", tool_name: "z".repeat(10_000) });
+  it("bounds a 10 KB tool_name", async () => {
+    const e = await ev({ hook_event_name: "pre_tool_call", tool_name: "z".repeat(10_000) });
     expect(String(e.detail?.tool).length).toBeLessThanOrEqual(64);
   });
 
-  it("masks and cuts the tool name", () => {
-    const e = ev({ hook_event_name: "pre_tool_call", tool_name: `x${"y".repeat(200)}` });
+  it("masks and cuts the tool name", async () => {
+    const e = await ev({ hook_event_name: "pre_tool_call", tool_name: `x${"y".repeat(200)}` });
     expect(String(e.detail?.tool).length).toBeLessThanOrEqual(64);
   });
 });
 
 describe("mapHermes invalid input", () => {
-  it("rejects non-objects and missing fields", () => {
-    expect(mapHermes(null)).toEqual({ kind: "invalid" });
-    expect(mapHermes([])).toEqual({ kind: "invalid" });
-    expect(mapHermes({})).toEqual({ kind: "invalid" });
-    expect(mapHermes(p({ timestamp: undefined }))).toEqual({ kind: "invalid" });
-    expect(mapHermes(p({ timestamp: 5 }))).toEqual({ kind: "invalid" });
+  it("rejects non-objects and missing fields", async () => {
+    expect(await mapHermes(null)).toEqual({ kind: "invalid" });
+    expect(await mapHermes([])).toEqual({ kind: "invalid" });
+    expect(await mapHermes({})).toEqual({ kind: "invalid" });
+    expect(await mapHermes(p({ timestamp: undefined }))).toEqual({ kind: "invalid" });
+    expect(await mapHermes(p({ timestamp: 5 }))).toEqual({ kind: "invalid" });
   });
 
-  it("does not throw on string extra", () => {
-    expect(() =>
+  it("does not throw on string extra", async () => {
+    await expect(
       mapHermes(p({ hook_event_name: "on_human_input_request", extra: "x" })),
-    ).not.toThrow();
-    expect(ev({ hook_event_name: "on_human_input_request", extra: "x" }).kind).toBe("waiting");
+    ).resolves.toBeDefined();
+    expect((await ev({ hook_event_name: "on_human_input_request", extra: "x" })).kind).toBe(
+      "waiting",
+    );
   });
 });
 
@@ -202,7 +218,7 @@ describe("verifyHermesSignature", () => {
   };
   const body = new Uint8Array([0xff, 0xfe, 0x7b]);
 
-  it("minimum secret length is 32", () => {
+  it("minimum secret length is 32", async () => {
     expect(HERMES_MIN_SECRET_CHARS).toBe(32);
   });
 

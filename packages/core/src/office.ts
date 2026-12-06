@@ -1,4 +1,5 @@
 import type { NgantorEvent, Source } from "./event";
+import { HERMES_NAME } from "./hermes";
 
 export type Status =
   | "arrived"
@@ -141,18 +142,22 @@ const makeRoom = (d: Draft, slots: number, keepId: string | null, now: number): 
   return true;
 };
 
+// The name generic mode publishes and numbers by. A Hermes label carries the profile, which must stay private.
+export const baseName = (a: { source: Source; label: { name: string } }): string =>
+  a.source === "hermes" ? HERMES_NAME : a.label.name;
+
 // Numbering restarts once the last agent with a name has left; it stays stable while any remains.
 export const pruneOrdinals = (
   agents: Record<string, AgentState>,
   ordinals: Record<string, number>,
 ): Record<string, number> => {
-  const live = new Set(Object.values(agents).map((a) => a.label.name));
+  const live = new Set(Object.values(agents).map(baseName));
   return Object.fromEntries(Object.entries(ordinals).filter(([name]) => live.has(name)));
 };
 
 const nextOrdinal = (d: Draft, name: string): number => {
   // An eviction earlier in the same event may have removed the last agent with this name.
-  const live = Object.values(d.agents).some((a) => a.label.name === name);
+  const live = Object.values(d.agents).some((a) => baseName(a) === name);
   const ordinal = (live ? (d.ordinals[name] ?? 0) : 0) + 1;
   d.ordinals = { ...d.ordinals, [name]: ordinal };
   return ordinal;
@@ -160,9 +165,9 @@ const nextOrdinal = (d: Draft, name: string): number => {
 
 // A new name is a new identity for numbering; a project-only change keeps the ordinal.
 const relabel = (d: Draft, updated: AgentState, previous: AgentState): AgentState =>
-  updated.label.name === previous.label.name
+  baseName(updated) === baseName(previous)
     ? updated
-    : { ...updated, ordinal: nextOrdinal(d, updated.label.name) };
+    : { ...updated, ordinal: nextOrdinal(d, baseName(updated)) };
 
 // Adds a top-level agent; the caller must have made room first.
 const admit = (
@@ -175,7 +180,7 @@ const admit = (
     ...d.agents,
     [base.id]: {
       ...base,
-      ordinal: nextOrdinal(d, base.label.name),
+      ordinal: nextOrdinal(d, baseName(base)),
       status,
       spot: spotFor(status),
       desk: freeDesk(d.agents),
@@ -275,7 +280,7 @@ export function applyEvent(
       const status = statusFromEvent(ev);
       d.agents[id] = {
         ...baseFor(id, parentId, ev.label),
-        ordinal: nextOrdinal(d, ev.label.name),
+        ordinal: nextOrdinal(d, baseName(ev)),
         status,
         spot: "meeting",
         desk: null,
