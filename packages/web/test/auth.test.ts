@@ -63,10 +63,7 @@ describe("login", () => {
     expect(seen?.init.method).toBe("POST");
     expect(seen?.init.credentials).toBe("same-origin");
     expect(new Headers(seen?.init.headers).get("content-type")).toBe("application/json");
-    expect(JSON.parse(String(seen?.init.body))).toEqual({
-      username: "alice",
-      password: "pw",
-    });
+    expect(JSON.parse(String(seen?.init.body))).toEqual({ username: "alice", password: "pw" });
   });
 });
 

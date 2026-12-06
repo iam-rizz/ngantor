@@ -49,10 +49,7 @@ export async function login(
 
 export async function logout(fetchImpl: typeof fetch = fetch): Promise<void> {
   try {
-    await fetchImpl("/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-    });
+    await fetchImpl("/auth/logout", { method: "POST", credentials: "same-origin" });
   } catch {
     // Best effort: the caller drops local state regardless.
   }

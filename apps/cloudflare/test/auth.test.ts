@@ -17,11 +17,7 @@ const login = (
 ) =>
   exports.default.fetch(url, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "CF-Connecting-IP": ip,
-      ...headers,
-    },
+    headers: { "content-type": "application/json", "CF-Connecting-IP": ip, ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -66,6 +62,16 @@ describe("auth", () => {
     }
   });
 
+  it("rejects loopback lookalikes over http and accepts a case-folded localhost", async () => {
+    for (const host of ["localhost.evil.com", "127.0.0.1.nip.io"]) {
+      const res = await login(good, "198.51.100.11", {}, `http://${host}/auth/login`);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "https_required" });
+    }
+    const upper = await login(good, "198.51.100.11", {}, "http://LOCALHOST/auth/login");
+    expect(upper.status).toBe(204);
+  });
+
   it("does not trust a spoofed Host or X-Forwarded-Proto header", async () => {
     const res = await login(
       good,
@@ -108,14 +114,8 @@ describe("auth", () => {
   it("login is disabled without secrets", async () => {
     const ctx = createExecutionContext();
     const req = (path: string, init?: RequestInit) => new Request(`https://hub.test${path}`, init);
-    const noHash = {
-      ...env,
-      NGANTOR_ADMIN_PASSWORD_HASH: undefined,
-    } as unknown as Env;
-    const shortSecret = {
-      ...env,
-      NGANTOR_SESSION_SECRET: "too-short",
-    } as unknown as Env;
+    const noHash = { ...env, NGANTOR_ADMIN_PASSWORD_HASH: undefined } as unknown as Env;
+    const shortSecret = { ...env, NGANTOR_SESSION_SECRET: "too-short" } as unknown as Env;
     const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -129,10 +129,7 @@ describe("auth", () => {
     const ingest = await worker.fetch(
       req("/ingest/generic", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${env.TEST_TOKEN}`,
-        },
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.TEST_TOKEN}` },
         body: JSON.stringify({
           v: 1,
           source: "generic",
@@ -161,9 +158,7 @@ describe("auth", () => {
     expect(await cross.json()).toEqual({ error: "bad_origin" });
     expect((await login(good, ip, { Origin: "https://hub.test" })).status).toBe(204);
 
-    const text = await login(JSON.stringify(good), ip, {
-      "content-type": "text/plain",
-    });
+    const text = await login(JSON.stringify(good), ip, { "content-type": "text/plain" });
     expect(text.status).toBe(415);
     expect(await text.json()).toEqual({ error: "unsupported_media_type" });
 
@@ -185,9 +180,7 @@ describe("auth", () => {
   });
 
   it("logout clears the cookie", async () => {
-    const res = await exports.default.fetch("https://hub.test/auth/logout", {
-      method: "POST",
-    });
+    const res = await exports.default.fetch("https://hub.test/auth/logout", { method: "POST" });
     expect(res.status).toBe(204);
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
     const cross = await exports.default.fetch("https://hub.test/auth/logout", {
@@ -221,9 +214,7 @@ describe("auth", () => {
       "content-type": "Application/JSON; charset=utf-8",
     });
     expect(ok.status).toBe(204);
-    const odd = await login(good, "198.51.100.6", {
-      "content-type": "application/jsonp",
-    });
+    const odd = await login(good, "198.51.100.6", { "content-type": "application/jsonp" });
     expect(odd.status).toBe(415);
   });
 
@@ -252,9 +243,7 @@ describe("auth", () => {
   it("cookie attributes", async () => {
     const login204 = await login(good, "198.51.100.7");
     expect(login204.headers.get("set-cookie")).toContain("Path=/");
-    const out = await exports.default.fetch("https://hub.test/auth/logout", {
-      method: "POST",
-    });
+    const out = await exports.default.fetch("https://hub.test/auth/logout", { method: "POST" });
     const c = out.headers.get("set-cookie") ?? "";
     expect(c).toContain("HttpOnly");
     expect(c).toContain("SameSite=Lax");
