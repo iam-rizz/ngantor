@@ -23,6 +23,13 @@ export const setShirtPalette = (colors: readonly number[]): void => {
 };
 export const shirtPalette = (): readonly number[] => palette;
 
+// The selection marker follows the theme accent; like the palette it must be set before textures are baked.
+let select = 0xe4572e;
+export const setSelectColor = (color: number): void => {
+  select = color;
+};
+export const selectColor = (): number => select;
+
 export const personKey = (v: Variant, pose: Pose) => `p-${v}-${pose}`;
 export const iconKey = (i: Icon) => `b-${i}`;
 export const SELECT_KEY = "select";
@@ -67,7 +74,7 @@ export function registerTextures(scene: Phaser.Scene): void {
   });
   bake(SCREEN_KEYS.err, w, h, () => R(0, 0, w, h, 0xff6b6b));
   bake(SCREEN_KEYS.errDim, w, h, () => R(0, 0, w, h, 0x7a1f1f));
-  bake(SELECT_KEY, 12, 3, () => R(0, 0, 12, 3, 0xe4572e));
+  bake(SELECT_KEY, 12, 3, () => R(0, 0, 12, 3, select));
 
   VARIANTS.forEach((v, i) => {
     const shirt = v === "sub" ? 0x1f8f8f : v === "guest" ? 0x8a8d94 : palette[i % palette.length];

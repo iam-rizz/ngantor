@@ -46,7 +46,9 @@ export function parseTheme(raw: unknown, warn: (msg: string) => void = () => {})
   const theme = fallback();
 
   const name = typeof obj.name === "string" ? obj.name.trim() : "";
-  if (name.length > 0 && name.length <= MAX_NAME_LENGTH) {
+  // Counted in code points so an emoji is one character, as a person would count it.
+  const chars = Array.from(name).length;
+  if (chars > 0 && chars <= MAX_NAME_LENGTH) {
     theme.name = name;
   } else {
     warn(`theme.json: "name" must be 1-${MAX_NAME_LENGTH} characters, using default`);

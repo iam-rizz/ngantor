@@ -6,7 +6,7 @@ import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
 import { runLogout } from "./session";
-import { setShirtPalette } from "./sprites";
+import { setSelectColor, setShirtPalette } from "./sprites";
 import { Store } from "./store";
 import { applyTheme, DEFAULT_THEME, loadTheme } from "./theme";
 import { headerText, titleText, waitingCount } from "./waiting";
@@ -91,6 +91,7 @@ const themeReady = loadTheme((url, init) => fetch(url, init))
   .then((theme) => {
     officeName = theme.name;
     setShirtPalette(theme.uniforms);
+    setSelectColor(Number.parseInt(theme.accent.slice(1), 16));
     applyTheme(document, theme);
     render();
   })

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import publicRaw from "../public/theme.json?raw";
-import { SHIRTS, setShirtPalette, shirtPalette } from "../src/sprites";
+import { SHIRTS, selectColor, setSelectColor, setShirtPalette, shirtPalette } from "../src/sprites";
 import { applyTheme, DEFAULT_THEME, loadTheme, parseTheme } from "../src/theme";
 
 const publicJson = JSON.parse(publicRaw);
@@ -101,6 +101,14 @@ describe("loadTheme", () => {
   it("trims the name", () => {
     expect(parseTheme({ ...good(), name: "  Kantor  " }).name).toBe("Kantor");
   });
+  it("counts the name length in code points, so 40 emoji fit and 41 do not", () => {
+    const forty = "🏢".repeat(40);
+    expect(forty.length).toBe(80);
+    expect(parseTheme({ ...good(), name: forty }).name).toBe(forty);
+    const warn = vi.fn();
+    expect(parseTheme({ ...good(), name: "🏢".repeat(41) }, warn).name).toBe(DEFAULT_THEME.name);
+    expect(warn).toHaveBeenCalled();
+  });
   it("aborts a hung fetch after the timeout and returns defaults", async () => {
     vi.useFakeTimers();
     try {
@@ -166,5 +174,14 @@ describe("setShirtPalette", () => {
     setShirtPalette([]);
     expect(shirtPalette()).toHaveLength(8);
     setShirtPalette([...SHIRTS]);
+  });
+});
+
+describe("setSelectColor", () => {
+  it("defaults to the default accent and follows the theme accent", () => {
+    expect(selectColor()).toBe(Number.parseInt(DEFAULT_THEME.accent.slice(1), 16));
+    setSelectColor(0x2e86de);
+    expect(selectColor()).toBe(0x2e86de);
+    setSelectColor(0xe4572e);
   });
 });
