@@ -3,8 +3,10 @@ import { childrenOf, pruneOrdinals, removeAgentTree, returnFromMeeting, spotFor 
 
 export const IDLE_AFTER_MS = 300_000;
 export const LEAVE_AFTER_MS = 1_800_000;
+// A request to the user (Telegram clarify, approval) can sit for hours; it must not walk home while open.
+export const WAITING_LEAVE_AFTER_MS = 86_400_000;
 
-// Agents waiting on the user or in error stay visible as such; only the 30-minute leave applies to them.
+// Agents waiting on the user or in error stay visible as such; only the leave timer applies to them.
 // A parent with assistants stays at the meeting table, so it never goes idle while it has children.
 const canIdle = (agents: Record<string, AgentState>, a: AgentState) =>
   a.status !== "idle" &&
@@ -16,13 +18,19 @@ const canIdle = (agents: Record<string, AgentState>, a: AgentState) =>
 const lastActivity = (agents: Record<string, AgentState>, a: AgentState) =>
   childrenOf(agents, a.id).reduce((m, c) => Math.max(m, c.lastEventAt), a.lastEventAt);
 
+// The whole family leaves together, so one waiting member holds it for the longer window.
+const leaveAfter = (agents: Record<string, AgentState>, a: AgentState) =>
+  [a, ...childrenOf(agents, a.id)].some((m) => m.status === "waiting")
+    ? WAITING_LEAVE_AFTER_MS
+    : LEAVE_AFTER_MS;
+
 export function tick(state: OfficeState, now: number): { state: OfficeState; changes: Change[] } {
   let agents = state.agents;
   const leaves: Change[] = [];
   const touched = new Set<string>();
 
   for (const a of Object.values(state.agents)) {
-    if (!agents[a.id] || now - lastActivity(agents, a) < LEAVE_AFTER_MS) continue;
+    if (!agents[a.id] || now - lastActivity(agents, a) < leaveAfter(agents, a)) continue;
     const parentId = a.parentId;
     const r = removeAgentTree(agents, a.id);
     agents = r.agents;
@@ -64,7 +72,7 @@ export function nextDeadline(state: OfficeState): number | null {
   for (const a of Object.values(state.agents)) {
     const at = canIdle(state.agents, a)
       ? a.lastEventAt + IDLE_AFTER_MS
-      : lastActivity(state.agents, a) + LEAVE_AFTER_MS;
+      : lastActivity(state.agents, a) + leaveAfter(state.agents, a);
     if (earliest === null || at < earliest) earliest = at;
   }
   return earliest;

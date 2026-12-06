@@ -25,4 +25,10 @@ export * from "./ratelimit";
 export * from "./redact";
 export { maskSecrets } from "./secrets";
 export * from "./session";
-export { IDLE_AFTER_MS, LEAVE_AFTER_MS, nextDeadline, tick } from "./timers";
+export {
+  IDLE_AFTER_MS,
+  LEAVE_AFTER_MS,
+  nextDeadline,
+  tick,
+  WAITING_LEAVE_AFTER_MS,
+} from "./timers";
