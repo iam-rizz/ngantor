@@ -229,6 +229,10 @@ main {
   background: var(--panel2);
 }
 
+.row-waiting {
+  box-shadow: inset 3px 0 0 var(--wait);
+}
+
 .row:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

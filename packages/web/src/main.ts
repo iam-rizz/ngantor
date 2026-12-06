@@ -7,10 +7,14 @@ import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
 import { runLogout } from "./session";
 import { Store } from "./store";
+import { headerText, titleText, waitingCount } from "./waiting";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
 const MAP_FAILED_TEXT = "Peta kantor gagal dimuat.";
 const MAP_URL = "/map/office.json";
+const WAITING_REFRESH_MS = 30_000;
+// Task 5 replaces this with the theme name.
+const OFFICE_NAME = "Ngantor";
 
 function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -49,6 +53,9 @@ const fitStage = () => {
 };
 new ResizeObserver(fitStage).observe(stage);
 
+// The waiting duration is shown in minutes, so a quiet office still re-renders while anyone waits.
+let waitingTimer: ReturnType<typeof setInterval> | undefined;
+
 const render = () => {
   if (selected !== null && !store.agents.has(selected)) selected = null;
   renderPanel(panel, {
@@ -56,9 +63,18 @@ const render = () => {
     selected,
     mode: store.mode,
     feed: store.feed,
+    now: Date.now(),
   });
   renderAuthControl(auth, { mode: store.mode, user: store.user });
-  count.textContent = `${store.agents.size} agent di kantor`;
+  const waiting = waitingCount(store.agents.values());
+  count.textContent = headerText(store.agents.size, waiting);
+  document.title = titleText(OFFICE_NAME, waiting);
+  if (waiting > 0 && waitingTimer === undefined) {
+    waitingTimer = setInterval(render, WAITING_REFRESH_MS);
+  } else if (waiting === 0 && waitingTimer !== undefined) {
+    clearInterval(waitingTimer);
+    waitingTimer = undefined;
+  }
 };
 
 const select = (id: string | null) => {

@@ -26,6 +26,8 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
 const TAP_SLOP_PX = 6;
 const PICK_RADIUS = 14;
+const RING_COLOR = 0xf08c2e;
+const RING_PULSE_MS = 700;
 
 const ICON: Partial<Record<Status, Icon>> = {
   coding: "dots",
@@ -58,6 +60,8 @@ interface Actor {
   agent: PublicAgent;
   sprite: Phaser.GameObjects.Image;
   bubble: Phaser.GameObjects.Image;
+  // Orange ring at the feet of a waiting character; not themeable.
+  ring: Phaser.GameObjects.Ellipse;
   tag: HTMLSpanElement;
   // Tag size, measured once per text; reading offsetWidth every frame would force layout.
   tagSize: { text: string; w: number; h: number } | null;
@@ -213,6 +217,20 @@ class OfficeScene extends Phaser.Scene {
       .image(start[0] * TILE, start[1] * TILE, personKey(variant, "front0"))
       .setOrigin(0, 0);
     const bubble = this.add.image(0, 0, iconKey("dots")).setOrigin(0, 0).setVisible(false);
+    const ring = this.add
+      .ellipse(0, 0, TILE + 2, 8)
+      .setStrokeStyle(1, RING_COLOR)
+      .setOrigin(0.5, 0.5)
+      .setVisible(false);
+    if (!reducedMotion()) {
+      this.tweens.add({
+        targets: ring,
+        alpha: 0.35,
+        duration: RING_PULSE_MS,
+        yoyo: true,
+        repeat: -1,
+      });
+    }
     const tag = document.createElement("span");
     tag.className = agent.parentId !== null ? "tag sub" : "tag";
     tag.textContent = tagText(agent);
@@ -221,6 +239,7 @@ class OfficeScene extends Phaser.Scene {
       agent,
       sprite,
       bubble,
+      ring,
       tag,
       tagSize: null,
       target: start,
@@ -248,6 +267,7 @@ class OfficeScene extends Phaser.Scene {
     actor.tween?.stop();
     actor.sprite.destroy();
     actor.bubble.destroy();
+    actor.ring.destroy();
     actor.tag.remove();
     this.actors.delete(id);
   }
@@ -292,7 +312,7 @@ class OfficeScene extends Phaser.Scene {
     const still = reducedMotion();
     const deskUser = new Map<number, Actor>();
     for (const actor of this.actors.values()) {
-      const { sprite, bubble, agent } = actor;
+      const { sprite, bubble, ring, agent } = actor;
       const moving = actor.tween !== null;
       const facingUp = !moving && this.facingUp.has(keyOf(actor.target));
       const pose = moving
@@ -308,6 +328,10 @@ class OfficeScene extends Phaser.Scene {
       bubble.setVisible(!moving && !actor.leaving && icon !== undefined);
       if (icon) bubble.setTexture(iconKey(icon));
       bubble.setPosition(sprite.x + 9, sprite.y - 8).setDepth(1000 + sprite.y);
+      ring
+        .setVisible(!actor.leaving && safeStatus(agent.status) === "waiting")
+        .setPosition(sprite.x + TILE / 2, sprite.y + TILE - 2)
+        .setDepth(9 + sprite.y);
 
       if (agent.desk !== null && !moving && !actor.leaving) {
         const chair = this.opts.map.desks[agent.desk];

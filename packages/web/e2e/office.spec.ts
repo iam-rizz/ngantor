@@ -158,3 +158,25 @@ test("office - a new target mid-walk ends at the new target", async ({ page, req
   await expect(tag).toBeAttached();
   await expect.poll(pos).toBe(walked);
 });
+
+test("office - waiting agent is listed first and counted in the title", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  const busy = unique("busy");
+  const waiting = unique("wait");
+  expect(await ingest(request, codingEvent(busy))).toBe(202);
+  expect(
+    await ingest(request, { agentId: waiting, kind: "waiting", label: { name: waiting } }),
+  ).toBe(202);
+  const first = page.locator("button.row").first();
+  await expect(first).toContainText(waiting);
+  await expect(first).toContainText("Menunggu kamu");
+  await expect.poll(() => page.title()).toBe("(1) Ngantor");
+  await expect(page.locator("#count")).toContainText("1 menunggu kamu");
+
+  expect(await ingest(request, codingEvent(waiting))).toBe(202);
+  await expect.poll(() => page.title()).toBe("Ngantor");
+  await expect(page.locator("#count")).not.toContainText("menunggu kamu");
+});
