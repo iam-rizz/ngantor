@@ -1,7 +1,15 @@
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import type { NgantorEvent, OfficeState } from "@ngantor/core";
+import { createHmac } from "node:crypto";
+import {
+  type NgantorEvent,
+  type OfficeState,
+  SESSION_COOKIE,
+  type ServerMessage,
+  signSession,
+} from "@ngantor/core";
 import { describe, expect, it } from "vitest";
+import worker from "../src/index";
 
 const { TEST_TOKEN, TEST_TOKEN_2 } = env;
 
@@ -117,5 +125,137 @@ describe("ingest", () => {
     expect(res.status).toBe(202);
     const ids = Object.keys((await storedState(office()))?.agents ?? {});
     expect(ids).toEqual(expect.arrayContaining(["keep", "later"]));
+  });
+});
+
+describe("hermes", () => {
+  const { TEST_HERMES_SECRET, TEST_ADMIN_USER, NGANTOR_SESSION_SECRET } = env;
+  const sign = (body: Uint8Array | string, secret = TEST_HERMES_SECRET) =>
+    `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+  const payload = (over: Record<string, unknown> = {}) => ({
+    hook_event_name: "pre_tool_call",
+    profile: "default",
+    tool_name: "terminal",
+    tool_input: { command: "cat ~/.env" },
+    session_id: "s1",
+    cwd: "/home/u/proj",
+    extra: {},
+    delivery_id: "d1",
+    timestamp: new Date().toISOString(),
+    ...over,
+  });
+  const hermes = (
+    body: Uint8Array | string,
+    headers: Record<string, string> = { "x-hermes-signature-256": sign(body) },
+    e: Env = env,
+  ) =>
+    worker.fetch(
+      new Request("https://hub.test/ingest/hermes", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      }),
+      e,
+      createExecutionContext(),
+    );
+  const signed = (obj: unknown) => hermes(JSON.stringify(obj));
+
+  it("is disabled without a secret, or with a short one", async () => {
+    const body = JSON.stringify(payload());
+    for (const secret of [undefined, "x".repeat(31)]) {
+      const res = await hermes(
+        body,
+        { "x-hermes-signature-256": sign(body, secret ?? "y".repeat(40)) },
+        { ...env, NGANTOR_HERMES_SECRET: secret },
+      );
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "hermes_disabled" });
+    }
+  });
+
+  it("rejects a missing or wrong signature, and does not accept Bearer", async () => {
+    const body = JSON.stringify(payload());
+    const wrong = await hermes(body, { "x-hermes-signature-256": sign(body, "z".repeat(40)) });
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({ error: "unauthorized" });
+    expect((await hermes(body, {})).status).toBe(401);
+    expect((await hermes(body, { authorization: `Bearer ${TEST_TOKEN}` })).status).toBe(401);
+  });
+
+  it("accepts a signed pre_tool_call and shows it on the detail socket only", async () => {
+    const cookie = `${SESSION_COOKIE}=${await signSession(
+      TEST_ADMIN_USER,
+      NGANTOR_SESSION_SECRET ?? "",
+      Date.now(),
+    )}`;
+    const open = async (headers: Record<string, string>) => {
+      const res = await worker.fetch(
+        new Request("https://hub.test/ws", { headers: { Upgrade: "websocket", ...headers } }),
+        env,
+        createExecutionContext(),
+      );
+      const ws = res.webSocket;
+      if (!ws) throw new Error("no websocket");
+      const frames: string[] = [];
+      ws.addEventListener("message", (e) => frames.push(String(e.data)));
+      ws.accept();
+      return { ws, frames };
+    };
+    const det = await open({ Cookie: cookie });
+    const pub = await open({});
+
+    const res = await signed(payload());
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+
+    await expect
+      .poll(() => det.frames.some((f) => (JSON.parse(f) as ServerMessage).type === "activity"))
+      .toBe(true);
+    const upsert = det.frames
+      .map((f) => JSON.parse(f) as ServerMessage)
+      .find((m) => m.type === "upsert");
+    expect(JSON.stringify(upsert)).toContain('"hermes:default"');
+    expect(JSON.stringify(upsert)).toContain('"command"');
+    expect(det.frames.join("")).toContain('"tool":"terminal"');
+    for (const f of pub.frames) {
+      expect(f).not.toContain('"detail"');
+      expect(f).not.toContain("terminal");
+    }
+    expect(Object.keys((await storedState())?.agents ?? {})).toContain("hermes:default");
+    det.ws.close();
+    pub.ws.close();
+  });
+
+  it("ignores post_tool_call without touching state", async () => {
+    const before = JSON.stringify(await storedState());
+    const res = await signed(payload({ hook_event_name: "post_tool_call" }));
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ignored: true });
+    expect(JSON.stringify(await storedState())).toBe(before);
+  });
+
+  it("rejects a stale timestamp", async () => {
+    const ts = new Date(Date.now() - 10 * 60_000).toISOString();
+    const res = await signed(payload({ timestamp: ts }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "stale_event" });
+  });
+
+  it("returns 413 for an oversized body before checking the signature", async () => {
+    const res = await hermes("x".repeat(8193), { "x-hermes-signature-256": "sha256=bad" });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "too_large" });
+  });
+
+  it("gives 400 invalid, never 401 or 500, for a signed body that is not UTF-8", async () => {
+    const bytes = new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]);
+    const res = await hermes(bytes);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid" });
+  });
+
+  it("gives 400 invalid for signed non-JSON and for a payload without a hook name", async () => {
+    expect((await hermes("{nope")).status).toBe(400);
+    expect((await signed({ profile: "x" })).status).toBe(400);
   });
 });

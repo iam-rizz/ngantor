@@ -1,6 +1,13 @@
 import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_PASSWORD, E2E_PORT, E2E_SESSION_SECRET, E2E_TOKEN, E2E_USER } from "./e2e/constants";
+import {
+  E2E_HERMES_SECRET,
+  E2E_PASSWORD,
+  E2E_PORT,
+  E2E_SESSION_SECRET,
+  E2E_TOKEN,
+  E2E_USER,
+} from "./e2e/constants";
 
 const PORT = E2E_PORT;
 const tokenHash = createHash("sha256").update(E2E_TOKEN).digest("hex");
@@ -49,6 +56,7 @@ export default defineConfig({
         `--var NGANTOR_ADMIN_USER:${E2E_USER}`,
         `--var 'NGANTOR_ADMIN_PASSWORD_HASH:${passwordHash}'`,
         `--var NGANTOR_SESSION_SECRET:${E2E_SESSION_SECRET}`,
+        `--var NGANTOR_HERMES_SECRET:${E2E_HERMES_SECRET}`,
       ].join(" "),
     ].join(" && "),
     cwd: "../..",

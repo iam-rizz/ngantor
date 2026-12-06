@@ -1,0 +1,19 @@
+# Merge this into ~/.hermes/config.yaml. Replace YOUR_HUB with your hub's hostname.
+hooks:
+  outbound:
+    - name: ngantor
+      url: https://YOUR_HUB/ingest/hermes
+      secret_env: NGANTOR_HERMES_SECRET
+      timeout: 5
+      events:
+        - on_session_start
+        - on_session_end
+        - pre_llm_call
+        - pre_tool_call
+        - subagent_start
+        - subagent_stop
+        - pre_approval_request
+        - post_approval_response
+        - on_human_input_request
+        - on_human_input_resolved
+        - api_request_error
