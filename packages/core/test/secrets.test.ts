@@ -157,4 +157,35 @@ describe("maskSecrets", () => {
     maskSecrets(input);
     expect(performance.now() - t0).toBeLessThan(50);
   });
+
+  it("masks a value on the next line", () => {
+    expect(maskSecrets("token:\n  hunter2\nuser: rizz")).toBe("token: ***\nuser: rizz");
+    expect(maskSecrets("password=\nhunter2")).toBe("password=***");
+  });
+
+  it.each(["|", "|-", ">", ">-", "|+", ">+"])("masks a YAML block scalar (%s)", (ind) => {
+    expect(maskSecrets(`api_key: ${ind}\n  abc\n  def\nname: x`)).toBe("api_key: ***\nname: x");
+  });
+
+  it("masks only the indented block, not the next key", () => {
+    expect(maskSecrets("db:\n  password: |\n    s3cret\n  host: h")).toBe(
+      "db:\n  password: ***\n  host: h",
+    );
+  });
+
+  it("a blank line after the name masks the next non-empty line", () => {
+    expect(maskSecrets("token:\n\n  x\nok")).toBe("token: ***\nok");
+  });
+
+  it("compact JSON keeps the rest of the object", () => {
+    expect(maskSecrets('{"token":"abc","x":1}')).toBe('{"token": ***,"x":1}');
+    expect(maskSecrets('{"a":1,"secret":"q\\"w","b":2}')).toBe('{"a":1,"secret": ***,"b":2}');
+  });
+
+  it("stays fast on many empty secret keys", () => {
+    const input = "token:\n".repeat(5000);
+    const t0 = performance.now();
+    maskSecrets(input);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
 });

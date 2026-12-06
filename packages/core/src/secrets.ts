@@ -41,6 +41,9 @@ function valueEnd(s: string, start: number, header: boolean, enclosing: string |
     const close = scanQuoted(s, start);
     // An unterminated quote hides the rest of its line rather than leaking it.
     if (s[close] !== c) return close;
+    // A value closed right before a delimiter ends there, so compact JSON keeps its next keys.
+    const after = s[close + 1];
+    if (after === undefined || /[,}\]\s]/.test(after)) return close + 1;
     valueRe.lastIndex = close + 1;
     return valueRe.exec(s) ? valueRe.lastIndex : close + 1;
   }
@@ -57,6 +60,55 @@ function valueEnd(s: string, start: number, header: boolean, enclosing: string |
   return valueRe.exec(s) ? valueRe.lastIndex : -1;
 }
 
+const BLOCK_INDICATOR = /[|>][+-]?[ \t]*(?=[\r\n]|$)/y;
+
+const lineEnd = (s: string, from: number): number => {
+  let j = from;
+  while (j < s.length && notEol(s[j] as string)) j++;
+  return j;
+};
+
+const indentOf = (s: string, lineStart: number): number => {
+  let j = lineStart;
+  while (s[j] === " " || s[j] === "\t") j++;
+  return j - lineStart;
+};
+
+// Start of the line after the one ending at `eol` (past \r\n or \n), or s.length.
+const nextLine = (s: string, eol: number): number => {
+  if (s[eol] === "\r" && s[eol + 1] === "\n") return eol + 2;
+  return Math.min(eol + 1, s.length);
+};
+
+// End of a secret whose value is not on the key's own line, or -1 when there is none. `pos` is the
+// value start; `keyIndent` is the indentation of the key's line. Each line is visited once.
+function nextLineEnd(s: string, pos: number, keyIndent: number): number {
+  const c = s[pos];
+  if (c !== undefined && notEol(c)) {
+    BLOCK_INDICATOR.lastIndex = pos;
+    const ind = BLOCK_INDICATOR.exec(s);
+    if (!ind) return -1;
+    // YAML block scalar: the value is every following line indented deeper than the key.
+    let end = pos + ind[0].length;
+    for (let ls = nextLine(s, end); ls < s.length; ) {
+      const eol = lineEnd(s, ls);
+      if (s.slice(ls, eol).trim() !== "") {
+        if (indentOf(s, ls) <= keyIndent) break;
+        end = eol;
+      }
+      ls = nextLine(s, eol);
+    }
+    return end;
+  }
+  // Empty value: the secret is the next non-empty line.
+  for (let ls = nextLine(s, pos); ls < s.length; ) {
+    const eol = lineEnd(s, ls);
+    if (s.slice(ls, eol).trim() !== "") return eol;
+    ls = nextLine(s, eol);
+  }
+  return -1;
+}
+
 // Only the name and separator are consumed per match, so a non-secret name (like "https:") does not
 // swallow a secret that follows inside its value. The optional quote after the name covers JSON keys.
 function maskAssignments(s: string): string {
@@ -68,7 +120,16 @@ function maskAssignments(s: string): string {
     if (!hasSecretWord(name)) continue;
     const before = m[2] === "" ? s[m.index - 1] : undefined;
     const enclosing = before === '"' || before === "'" ? before : null;
-    const end = valueEnd(s, head.lastIndex, m[3] === ":", enclosing);
+    const at = s[head.lastIndex];
+    BLOCK_INDICATOR.lastIndex = head.lastIndex;
+    const offLine = at === undefined || !notEol(at) || BLOCK_INDICATOR.test(s);
+    let end: number;
+    if (offLine) {
+      const lineStart = s.lastIndexOf("\n", m.index - 1) + 1;
+      end = nextLineEnd(s, head.lastIndex, indentOf(s, lineStart));
+    } else {
+      end = valueEnd(s, head.lastIndex, m[3] === ":", enclosing);
+    }
     if (end === -1) continue;
     out += `${s.slice(last, m.index)}${name}${m[2]}${m[3] === "=" ? "=" : ": "}${MASK}`;
     last = head.lastIndex = end;
