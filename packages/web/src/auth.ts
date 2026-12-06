@@ -47,10 +47,11 @@ export async function login(
   return { ok: false, error: "network" };
 }
 
-export async function logout(fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function logout(fetchImpl: typeof fetch = fetch): Promise<boolean> {
   try {
-    await fetchImpl("/auth/logout", { method: "POST", credentials: "same-origin" });
+    const res = await fetchImpl("/auth/logout", { method: "POST", credentials: "same-origin" });
+    return res.ok;
   } catch {
-    // Best effort: the caller drops local state regardless.
+    return false;
   }
 }

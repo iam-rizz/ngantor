@@ -68,8 +68,9 @@ describe("login", () => {
 });
 
 describe("logout", () => {
-  it("logout swallows errors", async () => {
-    await expect(logout(stub(new TypeError("offline")))).resolves.toBeUndefined();
-    await expect(logout(stub(new Response(null, { status: 204 })))).resolves.toBeUndefined();
+  it("logout reports success and failure", async () => {
+    expect(await logout(stub(new Response(null, { status: 204 })))).toBe(true);
+    expect(await logout(stub(new Response("x", { status: 500 })))).toBe(false);
+    expect(await logout(stub(new TypeError("offline")))).toBe(false);
   });
 });
