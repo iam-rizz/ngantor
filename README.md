@@ -4,7 +4,7 @@
 
 ![Ngantor office with agents at their desks](docs/screenshot.png)
 
-Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
+Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home (one still waiting for you stays up to 24 hours).
 
 It is open source (MIT) and self-hostable. Version 0.2 ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and adapters for Claude Code and Hermes. Claude Code and Hermes are only text labels in the UI, there is no vendor branding. New in 0.2: Hermes agents through a signed webhook, a "waiting for you" list with a counter in the header and tab title, a `theme.json` for office name, accent and uniforms, and fixes for duplicate name numbers and an unbounded `recent` buffer.
 

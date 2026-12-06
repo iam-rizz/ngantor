@@ -133,6 +133,8 @@ Paste the generated value when asked, and give the same value to Hermes as an en
 - A missing or wrong signature answers `401`, and events with a timestamp more than 5 minutes off are rejected.
 - Events Ngantor does not map answer `202` with `{"ignored":true}`, so Hermes does not log a failure.
 - The public view never receives `detail` from Hermes events either.
+- The Hermes route accepts bodies up to 1 MiB (the other ingest routes take 8 KB), because `pre_llm_call` carries the whole conversation. The hub reads the few fields it needs and discards the rest.
+- The agent id is `hermes:` plus 12 hex characters of the SHA-256 of the profile, so the profile name never appears in the public id.
 
 ## Local development
 
