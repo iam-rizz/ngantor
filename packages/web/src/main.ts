@@ -115,6 +115,7 @@ const onAction = async (e: Event) => {
   } else if (action === "logout" && !loggingOut) {
     loggingOut = true;
     try {
+      clearAuthError();
       await runLogout({
         logout,
         onSignedOut: switchSession,
