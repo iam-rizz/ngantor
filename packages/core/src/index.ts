@@ -3,6 +3,8 @@ export { base64urlDecode, base64urlEncode, timingSafeEqual, timingSafeEqualBytes
 export type { DetailLevel } from "./claude-code";
 export { mapClaudeCodeHook } from "./claude-code";
 export * from "./event";
+export type { HermesResult } from "./hermes";
+export { HERMES_MIN_SECRET_CHARS, mapHermes, verifyHermesSignature } from "./hermes";
 export * from "./loginlimit";
 export type { AgentState, Change, OfficeState, Spot, Status } from "./office";
 export {
