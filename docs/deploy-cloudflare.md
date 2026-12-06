@@ -72,6 +72,8 @@ npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
 
 If a secret is missing, malformed, or the session secret is shorter than 32 characters, login is disabled (the login endpoint answers 503) and the public office keeps working.
 
+Login is refused over plain http, except on `localhost`, `127.0.0.1` and `[::1]`: the endpoint answers 403 `https_required`, so the password never travels unencrypted. If a TLS-terminating proxy sits in front of the hub (a VPS or self-hosted setup), it must forward the original `https` scheme in the request URL the hub sees (for example by setting the `Host` and scheme so the hub builds `https://YOUR_HUB/...`). Otherwise the hub sees http and login returns 403 `https_required`. On Cloudflare this is automatic.
+
 The session is the `ngantor_session` cookie (`HttpOnly`, `SameSite=Lax`, 7 days). After 5 failed logins from one IP within 15 minutes, further attempts get 429 until the window passes.
 
 ### Changing the password

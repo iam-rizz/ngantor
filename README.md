@@ -55,7 +55,7 @@ These steps use the repository checkout. Package names below are what the packag
    npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
    ```
 
-   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
+   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); a TLS-terminating proxy in front of the hub must forward the original https scheme.
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
