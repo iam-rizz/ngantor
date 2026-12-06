@@ -39,6 +39,7 @@ export type Change = { type: "upsert"; id: string } | { type: "leave"; id: strin
 export const MAX_AGENTS = 8;
 export const DESK_COUNT = 8;
 export const RECENT_LIMIT = 50;
+export const RECENT_MAX_BYTES = 32_768;
 
 export const emptyOffice = (): OfficeState => ({ agents: {}, ordinals: {}, recent: [] });
 
@@ -210,6 +211,19 @@ export const returnFromMeeting = (
   return setStatus(parent, "active", now, null);
 };
 
+// Drops the oldest events until the serialized array fits. The newest event always stays.
+const capRecent = (events: NgantorEvent[]): NgantorEvent[] => {
+  const sizes = events.map((e) => JSON.stringify(e).length);
+  // "[" + "]" plus one comma between each pair of items.
+  let total = 2 + Math.max(0, sizes.length - 1) + sizes.reduce((a, b) => a + b, 0);
+  let drop = 0;
+  while (total > RECENT_MAX_BYTES && events.length - drop > 1) {
+    total -= (sizes[drop] ?? 0) + 1;
+    drop++;
+  }
+  return drop === 0 ? events : events.slice(drop);
+};
+
 export function applyEvent(
   state: OfficeState,
   ev: NgantorEvent,
@@ -305,7 +319,9 @@ export function applyEvent(
       const status = statusFromEvent(ev);
       const existing = d.agents[id];
       if (existing) {
-        d.agents[id] = setStatus(existing, status, now, ev);
+        const updated = setStatus(existing, status, now, ev);
+        if (ev.label.name !== existing.label.name) updated.ordinal = nextOrdinal(d, ev.label.name);
+        d.agents[id] = updated;
       } else if (ev.parentId !== null) {
         if (!admitChild()) return ignore;
         break;
@@ -319,6 +335,6 @@ export function applyEvent(
   }
 
   const ordinals = pruneOrdinals(d.agents, d.ordinals);
-  const recent = [...state.recent, ev].slice(-RECENT_LIMIT);
+  const recent = capRecent([...state.recent, ev].slice(-RECENT_LIMIT));
   return { state: { agents: d.agents, ordinals, recent }, changes: d.changes };
 }
