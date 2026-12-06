@@ -279,4 +279,12 @@ describe("Store", () => {
     s.apply(detailSnap([act(1)]));
     expect(s.feed).toHaveLength(1);
   });
+
+  it("an activity frame followed by a snapshot holding the same item leaves it once", () => {
+    const s = new Store();
+    s.apply(detailSnap([]));
+    s.apply({ v: 1, type: "activity", item: act(1) });
+    s.apply(detailSnap([act(1)]));
+    expect(s.feed.map((f) => f.text)).toEqual(["Edit f1.ts"]);
+  });
 });

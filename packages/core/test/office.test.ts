@@ -568,4 +568,33 @@ describe("removeAgentTree", () => {
     expect(s.recent).toHaveLength(1);
     expect(JSON.stringify(s.recent).length).toBeLessThanOrEqual(RECENT_MAX_BYTES);
   });
+
+  it("renaming a child through subagent.start gives it a fresh ordinal", () => {
+    let s = run([
+      [ev({ agentId: "p", kind: "session.start", label: { name: "Hermes" } }), 1],
+      [ev({ agentId: "c", parentId: "p", kind: "subagent.start", label: { name: "Claude" } }), 2],
+    ]);
+    s = applyEvent(
+      s,
+      ev({ agentId: "c", parentId: "p", kind: "subagent.start", label: { name: "Hermes" } }),
+      3,
+    ).state;
+    expect(s.agents.c?.ordinal).toBe(2);
+    expect(s.agents.p?.ordinal).toBe(1);
+  });
+
+  it("recent is measured in UTF-8 bytes, not UTF-16 chars", () => {
+    let s = emptyOffice();
+    for (let i = 0; i < 50; i++) {
+      s = applyEvent(
+        s,
+        ev({ agentId: "a", ts: `t${i}`, detail: { x: "漢".repeat(600) } }),
+        i,
+      ).state;
+    }
+    expect(new TextEncoder().encode(JSON.stringify(s.recent)).length).toBeLessThanOrEqual(
+      RECENT_MAX_BYTES,
+    );
+    expect(s.recent.at(-1)?.ts).toBe("t49");
+  });
 });

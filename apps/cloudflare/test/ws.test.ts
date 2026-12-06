@@ -280,14 +280,10 @@ describe("detail websocket", () => {
 });
 
 describe("activity feed duplicates", () => {
-  const countFor = (frames: string[], agentId: string, type: string) =>
+  const countFor = (frames: string[], agentId: string) =>
     frames.filter((f) => {
       const m = JSON.parse(f) as ServerMessage;
-      if (m.type === "activity") return type === "activity" && m.item.agentId === agentId;
-      if (m.type === "snapshot" && m.mode === "detail") {
-        return type === "snapshot" && m.activity.some((a) => a.agentId === agentId);
-      }
-      return false;
+      return m.type === "activity" && m.item.agentId === agentId;
     }).length;
 
   it("one event shows once live and once in each fresh snapshot", async () => {
@@ -299,7 +295,7 @@ describe("activity feed duplicates", () => {
     await ingest(event({ agentId: "dup1", kind: "activity", activity: "coding" }));
     let seen = 0;
     while (seen < 3) if ((await det.next()).type === "activity") seen++;
-    expect(countFor(det.frames, "dup1", "activity")).toBe(3);
+    expect(countFor(det.frames, "dup1")).toBe(3);
     det.ws.close();
 
     for (let i = 0; i < 2; i++) {

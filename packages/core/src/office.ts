@@ -158,6 +158,12 @@ const nextOrdinal = (d: Draft, name: string): number => {
   return ordinal;
 };
 
+// A new name is a new identity for numbering; a project-only change keeps the ordinal.
+const relabel = (d: Draft, updated: AgentState, previous: AgentState): AgentState =>
+  updated.label.name === previous.label.name
+    ? updated
+    : { ...updated, ordinal: nextOrdinal(d, updated.label.name) };
+
 // Adds a top-level agent; the caller must have made room first.
 const admit = (
   d: Draft,
@@ -213,7 +219,8 @@ export const returnFromMeeting = (
 
 // Drops the oldest events until the serialized array fits. The newest event always stays.
 const capRecent = (events: NgantorEvent[]): NgantorEvent[] => {
-  const sizes = events.map((e) => JSON.stringify(e).length);
+  const encoder = new TextEncoder();
+  const sizes = events.map((e) => encoder.encode(JSON.stringify(e)).length);
   // "[" + "]" plus one comma between each pair of items.
   let total = 2 + Math.max(0, sizes.length - 1) + sizes.reduce((a, b) => a + b, 0);
   let drop = 0;
@@ -263,7 +270,7 @@ export function applyEvent(
     d.changes.push({ type: "upsert", id: parentId });
     const existing = d.agents[id];
     if (existing) {
-      d.agents[id] = setStatus(existing, "meeting", now, ev);
+      d.agents[id] = relabel(d, setStatus(existing, "meeting", now, ev), existing);
     } else {
       const status = statusFromEvent(ev);
       d.agents[id] = {
@@ -319,9 +326,7 @@ export function applyEvent(
       const status = statusFromEvent(ev);
       const existing = d.agents[id];
       if (existing) {
-        const updated = setStatus(existing, status, now, ev);
-        if (ev.label.name !== existing.label.name) updated.ordinal = nextOrdinal(d, ev.label.name);
-        d.agents[id] = updated;
+        d.agents[id] = relabel(d, setStatus(existing, status, now, ev), existing);
       } else if (ev.parentId !== null) {
         if (!admitChild()) return ignore;
         break;
