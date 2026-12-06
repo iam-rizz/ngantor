@@ -1,23 +1,24 @@
-import type { PublicAgent, Status } from "@ngantor/core";
+import type { DetailAgent, PublicAgent, Status } from "@ngantor/core";
+import { describeDetail, sourceLabel } from "./detail";
+import { STATUS_LABEL, safeStatus } from "./labels";
+import type { FeedItem } from "./store";
+
+export { STATUS_LABEL, safeStatus };
 
 // TODO(Rizz): set the real repository owner before release.
 export const REPO_URL = "https://github.com/iam-rizz/ngantor";
 
-export const EMPTY_TEXT = "Kantor sepi. Belum ada agent yang bekerja.";
+export const FEED_SHOWN = 14;
+export const HISTORY_SHOWN = 5;
 
-export const STATUS_LABEL: Record<Status, string> = {
-  arrived: "Baru datang",
-  coding: "Sedang coding",
-  research: "Sedang riset",
-  command: "Menjalankan perintah",
-  meeting: "Rapat dengan asisten",
-  message: "Menerima pesan",
-  tool: "Memakai tool",
-  active: "Aktif",
-  waiting: "Menunggu kamu",
-  error: "Ada masalah",
-  idle: "Santai",
-};
+export interface PanelView {
+  agents: (PublicAgent | DetailAgent)[];
+  selected: string | null;
+  mode: "public" | "detail";
+  feed: FeedItem[];
+}
+
+export const EMPTY_TEXT = "Kantor sepi. Belum ada agent yang bekerja.";
 
 const LEGEND: { chip: string; status: Status; what: string; why: string }[] = [
   { chip: "Coding", status: "coding", what: "Duduk di meja, layar hijau", why: "Edit, Write" },
@@ -55,10 +56,6 @@ const LEGEND: { chip: string; status: Status; what: string; why: string }[] = [
     why: "Idle 30 menit, sesi selesai",
   },
 ];
-
-// The wire is untrusted: an unknown status must not become a class name or an undefined label.
-export const safeStatus = (s: string): Status =>
-  Object.hasOwn(STATUS_LABEL, s) ? (s as Status) : "active";
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -128,24 +125,118 @@ function legend(): HTMLElement {
   return card;
 }
 
-// Built with DOM nodes and textContent only: agent names and projects never pass through innerHTML.
-export function renderPanel(
-  root: HTMLElement,
-  agents: PublicAgent[],
-  selectedId: string | null,
-): void {
+function clock(iso: string): HTMLTimeElement | undefined {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  const time = el("time", undefined, timeFmt.format(d));
+  time.dateTime = d.toISOString();
+  return time;
+}
+
+function isDetailAgent(a: PublicAgent | DetailAgent): a is DetailAgent {
+  return "source" in a;
+}
+
+function detailCard(view: PanelView): HTMLElement {
+  const card = el("section", "card detail");
+  const agent = view.agents.find((a) => a.id === view.selected);
+  if (!agent) {
+    card.append(
+      el("h2", undefined, "Detail"),
+      el(
+        "p",
+        "hint-text",
+        "Ketuk karakter di kantor atau nama di daftar untuk melihat apa yang sedang dikerjakan.",
+      ),
+    );
+    return card;
+  }
+
+  const status = safeStatus(agent.status);
+  card.append(el("h2", undefined, agent.name));
+  const head = el("p");
+  head.append(el("i", `st st-${status}`, STATUS_LABEL[status]));
+  const since = clock(agent.since);
+  if (since) {
+    since.textContent = `sejak ${since.textContent}`;
+    since.className = "since";
+    head.append(" ", since);
+  }
+  card.append(head);
+
+  if (view.mode !== "detail" || !isDetailAgent(agent)) {
+    const lock = el("div", "lock");
+    lock.append(el("span", undefined, "Detail tugas disembunyikan untuk publik."));
+    const btn = el("button", "btn", "Masuk untuk lihat");
+    btn.type = "button";
+    btn.dataset.action = "login";
+    lock.append(btn);
+    card.append(lock);
+    return card;
+  }
+
+  const parent = view.agents.find((a) => a.id === agent.parentId);
+  const kv = el("dl", "kv");
+  const now = describeDetail(agent.detail);
+  const nowValue = el("dd");
+  nowValue.append(el("code", undefined, now === "" ? "—" : now));
+  kv.append(el("dt", undefined, "Sekarang"), nowValue);
+  kv.append(el("dt", undefined, "Sumber"), el("dd", undefined, sourceLabel(agent, parent)));
+  if (agent.parentId === null) {
+    const subs = view.agents.filter((a) => a.parentId === agent.id).length;
+    kv.append(el("dt", undefined, "Subagent"), el("dd", undefined, `${subs} aktif`));
+  }
+  card.append(kv);
+
+  const hist = el("ul", "hist");
+  for (const item of view.feed.filter((f) => f.agentId === agent.id).slice(0, HISTORY_SHOWN)) {
+    const li = el("li");
+    const time = clock(item.at);
+    if (time) li.append(time);
+    li.append(item.text);
+    hist.append(li);
+  }
+  card.append(hist);
+  return card;
+}
+
+const FEED_EMPTY_TEXT = "Belum ada aktivitas.";
+
+function feedCard(feed: FeedItem[]): HTMLElement {
+  const card = el("section", "card");
+  card.append(el("h2", undefined, "Aktivitas"));
+  if (feed.length === 0) {
+    card.append(el("p", "empty", FEED_EMPTY_TEXT));
+    return card;
+  }
+  const list = el("ul", "feed");
+  for (const item of feed.slice(0, FEED_SHOWN)) {
+    const li = el("li");
+    const time = clock(item.at);
+    li.append(time ?? el("time"));
+    const text = el("span");
+    text.append(el("b", undefined, item.name), ` ${item.text}`);
+    li.append(text);
+    list.append(li);
+  }
+  card.append(list);
+  return card;
+}
+
+// Built with DOM nodes and textContent only: server text never passes through innerHTML.
+export function renderPanel(root: HTMLElement, view: PanelView): void {
   const active = root.ownerDocument.activeElement;
   const focusedId =
     active instanceof HTMLElement && root.contains(active) ? active.dataset.id : undefined;
 
   const roster = el("section", "card roster");
   roster.append(el("h2", undefined, "Di kantor"));
-  const ordered = orderAgents(agents);
+  const ordered = orderAgents(view.agents);
   if (ordered.length === 0) {
     roster.append(el("p", "empty", EMPTY_TEXT));
   } else {
     const list = el("div", "rows");
-    for (const a of ordered) list.append(row(a, a.id === selectedId));
+    for (const a of ordered) list.append(row(a, a.id === view.selected));
     roster.append(list);
   }
 
@@ -155,7 +246,7 @@ export function renderPanel(
   badge.rel = "noopener";
   badge.append(el("b", undefined, "Ngantor"));
 
-  root.replaceChildren(roster, legend(), badge);
+  root.replaceChildren(roster, detailCard(view), feedCard(view.feed), legend(), badge);
 
   if (focusedId !== undefined) {
     const again = [...root.querySelectorAll<HTMLElement>("button.row")].find(

@@ -1,11 +1,33 @@
-import { parseEvent, parseHashList, verifyBearer } from "@ngantor/core";
+import {
+  clearSessionCookie,
+  MAX_CREDENTIAL_CHARS,
+  MIN_SESSION_SECRET_CHARS,
+  PBKDF2_MAX_ITERATIONS,
+  parseEvent,
+  parseHashList,
+  readCookie,
+  SESSION_COOKIE,
+  sessionCookie,
+  signSession,
+  timingSafeEqual,
+  verifyBearer,
+  verifyPassword,
+  verifySession,
+} from "@ngantor/core";
 import { Hono } from "hono";
 import { Office } from "./office-do";
 
 export { Office };
 
 const MAX_BODY_BYTES = 8192;
+const MAX_LOGIN_BODY_BYTES = 1024;
+const UNKNOWN_IP = "unknown";
 const OFFICE_NAME = "default";
+const CHANNEL_HEADER_PREFIX = "x-ngantor-";
+const CHANNEL_HEADER = "x-ngantor-channel";
+const SESSION_EXP_HEADER = "x-ngantor-session-exp";
+const PUBLIC_CHANNEL = "public";
+const DETAIL_CHANNEL = "detail";
 
 type ErrorCode =
   | "unauthorized"
@@ -14,15 +36,45 @@ type ErrorCode =
   | "stale_event"
   | "unsupported_version"
   | "wrong_source"
-  | "rate_limited";
+  | "rate_limited"
+  | "unsupported_media_type"
+  | "bad_origin"
+  | "bad_credentials"
+  | "locked"
+  | "login_disabled";
 
-const fail = (code: ErrorCode, status: 400 | 401 | 413 | 429) =>
+const fail = (code: ErrorCode, status: 400 | 401 | 403 | 413 | 415 | 429 | 503) =>
   Response.json({ error: code }, { status });
 
+// Structural check only; verifyPassword does the real work and never throws.
+function validHashShape(hash: string): boolean {
+  const parts = hash.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
+  if (!parts[2] || !parts[3]) return false;
+  const iterations = Number(parts[1]);
+  return Number.isInteger(iterations) && iterations >= 1 && iterations <= PBKDF2_MAX_ITERATIONS;
+}
+
+export function loginConfig(env: Env): { user: string; hash: string; secret: string } | null {
+  const { NGANTOR_ADMIN_USER: user, NGANTOR_ADMIN_PASSWORD_HASH: hash } = env;
+  const secret = env.NGANTOR_SESSION_SECRET;
+  if (!user || !hash || !secret || secret.length < MIN_SESSION_SECRET_CHARS) return null;
+  if (!validHashShape(hash)) return null;
+  return { user, hash, secret };
+}
+
+export const isSecure = (req: Request): boolean => new URL(req.url).protocol === "https:";
+
+// A browser always sends Origin on cross-site POSTs; its absence means a non-browser client.
+const originOk = (req: Request): boolean => {
+  const origin = req.headers.get("origin");
+  return origin === null || origin === new URL(req.url).origin;
+};
+
 // Content-Length can lie or be absent (chunked), so the stream is read with a hard cap too.
-async function readCapped(req: Request): Promise<string | null> {
+async function readCapped(req: Request, max = MAX_BODY_BYTES): Promise<string | null> {
   const declared = Number(req.headers.get("content-length"));
-  if (declared > MAX_BODY_BYTES) return null;
+  if (declared > max) return null;
   if (!req.body) return "";
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -31,7 +83,7 @@ async function readCapped(req: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > max) {
       await reader.cancel();
       return null;
     }
@@ -83,12 +135,98 @@ for (const route of ["claude-code", "generic"] as const) {
   });
 }
 
-app.get("/ws", (c) => {
-  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+const officeStub = (env: Env) => env.OFFICE.get(env.OFFICE.idFromName(OFFICE_NAME));
+
+app.post("/auth/login", async (c) => {
+  const config = loginConfig(c.env);
+  if (!config) return fail("login_disabled", 503);
+  const req = c.req.raw;
+  if (!originOk(req)) return fail("bad_origin", 403);
+  const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    return fail("unsupported_media_type", 415);
+  }
+  const text = await readCapped(req, MAX_LOGIN_BODY_BYTES);
+  if (text === null) return fail("too_large", 413);
+
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return fail("invalid", 400);
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return fail("invalid", 400);
+  const { username, password } = body as Record<string, unknown>;
+  if (
+    typeof username !== "string" ||
+    typeof password !== "string" ||
+    username.length > MAX_CREDENTIAL_CHARS ||
+    password.length > MAX_CREDENTIAL_CHARS
+  ) {
+    return fail("invalid", 400);
+  }
+
+  const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
+  const office = officeStub(c.env);
+  // Checked (and the attempt reserved) before PBKDF2, so a locked IP costs no CPU and parallel guesses are counted.
+  const lock = await office.checkLogin(ip);
+  if (lock.locked) {
+    const res = fail("locked", 429);
+    res.headers.set("Retry-After", String(Math.ceil(lock.retryAfterMs / 1000)));
+    return res;
+  }
+
+  // Always hash-compare, even for a wrong username, so timing does not reveal valid usernames.
+  const passwordOk = await verifyPassword(password, config.hash);
+  const userOk = timingSafeEqual(username, config.user);
+  if (!(userOk && passwordOk)) {
+    return fail("bad_credentials", 401);
+  }
+  await office.loginSucceeded(ip);
+  const token = await signSession(config.user, config.secret, Date.now());
+  return new Response(null, {
+    status: 204,
+    headers: { "Set-Cookie": sessionCookie(token, isSecure(req)) },
+  });
+});
+
+app.post("/auth/logout", (c) => {
+  const req = c.req.raw;
+  if (!originOk(req)) return fail("bad_origin", 403);
+  return new Response(null, {
+    status: 204,
+    headers: { "Set-Cookie": clearSessionCookie(isSecure(req)) },
+  });
+});
+
+app.get("/ws", async (c) => {
+  const req = c.req.raw;
+  if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return Response.json({ error: "upgrade_required" }, { status: 426 });
   }
-  const stub = c.env.OFFICE.get(c.env.OFFICE.idFromName(OFFICE_NAME));
-  return stub.fetch(c.req.raw);
+  // The Worker is the only trust boundary: nothing a client sends under our prefix may reach the DO.
+  const headers = new Headers(req.headers);
+  for (const name of [...headers.keys()]) {
+    if (name.toLowerCase().startsWith(CHANNEL_HEADER_PREFIX)) headers.delete(name);
+  }
+  headers.set(CHANNEL_HEADER, PUBLIC_CHANNEL);
+  const config = loginConfig(c.env);
+  if (config) {
+    const session = await verifySession(
+      readCookie(req.headers.get("cookie"), SESSION_COOKIE),
+      config.secret,
+      config.user,
+      Date.now(),
+    );
+    if (session.ok) {
+      // The admin name is not forwarded: header values must be ByteStrings, so a name outside
+      // Latin-1 would throw here. The DO reads it from NGANTOR_ADMIN_USER, which this session
+      // was just verified against.
+      headers.set(CHANNEL_HEADER, DETAIL_CHANNEL);
+      headers.set(SESSION_EXP_HEADER, String(session.exp));
+    }
+  }
+  return officeStub(c.env).fetch(new Request(req, { headers }));
 });
 
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;

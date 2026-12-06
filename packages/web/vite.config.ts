@@ -6,7 +6,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1600,
   },
   test: {
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.ts", "scripts/**/*.test.ts"],
     environment: "jsdom",
     // panel.test reads style.css?raw; Vitest stubs CSS to "" unless it is processed.
     css: { include: [/style\.css/] },

@@ -1,95 +1,63 @@
 import type { PublicAgent } from "@ngantor/core";
-
-export type Tile = [number, number];
-export type SpotList = "shelf" | "meeting" | "sofa" | "coffee";
-
-export const TILE = 16;
-export const MAP = { w: 24, h: 12 } as const;
-
-// One character per tile, drawn by sprites.ts. Rows 0-9 follow the approved mockup;
-// row 9 holds the two extra desks and the door moved down one row to make room.
-//   # wall  W window  B bookshelf  K counter  C coffee machine  P plant
-//   T meeting table  S sofa  d desk  E door  . floor
-export const FLOOR_PLAN: readonly string[] = [
-  "#WW###WW###WW###WW###WW#",
-  "#BBBBBB.........KKKC..P#",
-  "#......................#",
-  "#.dd..dd..dd....TTTT...#",
-  "#...............TTTT...#",
-  "#......................#",
-  "#.dd..dd..dd...........#",
-  "#......................#",
-  "#P...............SSS..P#",
-  "#.dd..dd...............#",
-  "#......................#",
-  "###########E############",
-];
-
-// Desk N is the chair tile just below its desk; the agent sits there facing the screen.
-export const DESKS: Tile[] = [
-  [2, 4],
-  [6, 4],
-  [10, 4],
-  [2, 7],
-  [6, 7],
-  [10, 7],
-  [2, 10],
-  [6, 10],
-];
-
-export const SPOTS: Record<SpotList, Tile[]> = {
-  shelf: [
-    [1, 2],
-    [2, 2],
-    [3, 2],
-    [4, 2],
-    [5, 2],
-    [6, 2],
-  ],
-  // Mockup spots, reordered so consecutive arrivals do not stand on adjacent tiles.
-  meeting: [
-    [15, 3],
-    [20, 4],
-    [17, 5],
-    [20, 3],
-    [15, 4],
-    [18, 5],
-  ],
-  coffee: [
-    [16, 2],
-    [17, 2],
-    [18, 2],
-    [19, 2],
-  ],
-  sofa: [
-    [17, 8],
-    [18, 8],
-    [19, 8],
-  ],
-};
-
-export const DOOR: Tile = [11, 11];
-
-export const tileKey = ([x, y]: Tile): string => `${x},${y}`;
+import { findPath, keyOf, type OfficeMap, type Tile } from "./map";
 
 function firstFree(list: Tile[], occupied: Set<string>): Tile {
-  return list.find((t) => !occupied.has(tileKey(t))) ?? list[0];
+  return list.find((t) => !occupied.has(keyOf(t))) ?? list[0];
 }
 
 // `occupied` holds the targets of every other agent, so the caller must leave this agent's own target out.
-export function spotFor(agent: PublicAgent, occupied: Set<string>): Tile {
+export function spotFor(agent: PublicAgent, occupied: Set<string>, map: OfficeMap): Tile {
   switch (agent.spot) {
     case "desk": {
-      const desk = agent.desk === null ? undefined : DESKS[agent.desk];
-      return desk ?? firstFree(SPOTS.coffee, occupied);
+      const desk = agent.desk === null ? undefined : map.desks[agent.desk];
+      return desk ?? firstFree(map.spots.coffee, occupied);
     }
     case "shelf":
-      return firstFree(SPOTS.shelf, occupied);
+      return firstFree(map.spots.shelf, occupied);
     case "meeting":
-      return firstFree(SPOTS.meeting, occupied);
+      return firstFree(map.spots.meeting, occupied);
     case "sofa":
-      return firstFree([...SPOTS.sofa, ...SPOTS.coffee], occupied);
+      return firstFree([...map.spots.sofa, ...map.spots.coffee], occupied);
     case "door":
-      return DOOR;
+      return map.door;
   }
+}
+
+// The smallest integer zoom that is at least 2 and fills the stage width as far as integers allow.
+export const baseZoom = (stageWidth: number, map: OfficeMap) =>
+  Math.max(2, Math.floor(stageWidth / (map.w * map.tile)));
+export const stageHeight = (stageWidth: number, map: OfficeMap) =>
+  map.h * map.tile * baseZoom(stageWidth, map);
+
+export const tileAt = (x: number, y: number, tile: number): Tile => [
+  Math.round(x / tile),
+  Math.round(y / tile),
+];
+
+export interface WalkStep {
+  x: number;
+  y: number;
+  ms: number;
+}
+
+// Tile-by-tile route from a sprite's top-left pixel position. A character caught between two
+// tiles first returns to the tile it is mostly on, so it never cuts a corner past a blocked tile.
+export function walkSteps(
+  map: OfficeMap,
+  pos: { x: number; y: number },
+  to: Tile,
+  pxPerSecond: number,
+): WalkStep[] {
+  const from = tileAt(pos.x, pos.y, map.tile);
+  const points: [number, number][] = [];
+  if (pos.x !== from[0] * map.tile || pos.y !== from[1] * map.tile) {
+    points.push([from[0] * map.tile, from[1] * map.tile]);
+  }
+  for (const [tx, ty] of findPath(map, from, to)) points.push([tx * map.tile, ty * map.tile]);
+  let at = pos;
+  return points.map(([x, y]) => {
+    const ms = (Math.hypot(x - at.x, y - at.y) / pxPerSecond) * 1000;
+    at = { x, y };
+    return { x, y, ms };
+  });
 }

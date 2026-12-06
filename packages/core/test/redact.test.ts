@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Activity, Kind, NgantorEvent } from "../src/event";
 import type { AgentState, Change } from "../src/office";
 import { applyEvent, emptyOffice } from "../src/office";
-import { publicMessages, publicSnapshot, toPublicAgent } from "../src/redact";
+import {
+  detailMessages,
+  detailSnapshot,
+  publicMessages,
+  publicSnapshot,
+  toActivityItem,
+  toDetailAgent,
+  toPublicAgent,
+} from "../src/redact";
 import { tick } from "../src/timers";
 
 const MARK = "SECRET_MARKER";
@@ -90,6 +98,113 @@ describe("redact", () => {
     const m = publicSnapshot(stateWith(agent()), "project");
     expect(m).toMatchObject({ v: 1, type: "snapshot" });
     expect(m.type === "snapshot" && m.agents).toHaveLength(1);
+  });
+
+  it("public snapshot is tagged mode public", () => {
+    expect(publicSnapshot(stateWith(agent()), "generic")).toMatchObject({ mode: "public" });
+  });
+
+  it("detail agent carries real label, source and detail even in generic mode", () => {
+    const d = toDetailAgent(agent());
+    expect(d).toEqual({
+      id: "a1",
+      parentId: null,
+      name: "Claude",
+      project: "rahasia-proyek",
+      status: "coding",
+      spot: "desk",
+      desk: 0,
+      since: "2026-12-05T01:02:03.000Z",
+      source: "claude-code",
+      detail: { cmd: MARK },
+    });
+    expect("detail" in toDetailAgent(agent({ detail: undefined }))).toBe(false);
+  });
+
+  it("activity item copies label and detail of the event", () => {
+    const ev: NgantorEvent = {
+      v: 1,
+      source: "hermes",
+      agentId: "a1",
+      parentId: null,
+      kind: "activity",
+      activity: "coding",
+      label: { name: "Claude", project: "p" },
+      detail: { x: 1 },
+      ts: "2026-12-05T01:02:03.000Z",
+    };
+    expect(toActivityItem(ev)).toEqual({
+      at: "2026-12-05T01:02:03.000Z",
+      agentId: "a1",
+      name: "Claude",
+      project: "p",
+      kind: "activity",
+      activity: "coding",
+      detail: { x: 1 },
+    });
+    const bare = toActivityItem({
+      ...ev,
+      detail: undefined,
+      activity: undefined,
+      label: { name: "C" },
+    });
+    expect(Object.keys(bare).sort()).toEqual(["agentId", "at", "kind", "name"]);
+  });
+
+  it("detail snapshot lists recent events oldest first and names the user", () => {
+    const mk = (ts: string): NgantorEvent => ({
+      v: 1,
+      source: "generic",
+      agentId: "a1",
+      parentId: null,
+      kind: "waiting",
+      label: { name: "Claude" },
+      ts,
+    });
+    const s = {
+      ...stateWith(agent()),
+      recent: [mk("2026-12-05T01:00:00.000Z"), mk("2026-12-05T02:00:00.000Z")],
+    };
+    const m = detailSnapshot(s, "rizz");
+    expect(m).toMatchObject({ v: 1, type: "snapshot", mode: "detail", user: "rizz" });
+    expect(m.type === "snapshot" && m.activity.map((i) => i.at)).toEqual([
+      "2026-12-05T01:00:00.000Z",
+      "2026-12-05T02:00:00.000Z",
+    ]);
+    expect(
+      detailMessages(s, [
+        { type: "upsert", id: "a1" },
+        { type: "leave", id: "z" },
+        { type: "upsert", id: "gone" },
+      ]),
+    ).toEqual([
+      { v: 1, type: "upsert", agent: toDetailAgent(agent()) },
+      { v: 1, type: "leave", id: "z" },
+    ]);
+  });
+
+  it("public messages exclude detail, activity, user for a rich state", () => {
+    const ev: NgantorEvent = {
+      v: 1,
+      source: "generic",
+      agentId: "a1",
+      parentId: null,
+      kind: "activity",
+      activity: "coding",
+      label: { name: "Claude" },
+      detail: { n: MARK },
+      ts: "2026-12-05T01:00:00.000Z",
+    };
+    const s = { ...stateWith(agent()), recent: Array(50).fill(ev) as NgantorEvent[] };
+    for (const mode of ["project", "generic"] as const) {
+      const out = JSON.stringify([
+        publicSnapshot(s, mode),
+        publicMessages(s, [{ type: "upsert", id: "a1" }], mode),
+      ]);
+      for (const bad of [MARK, '"detail"', '"activity"', '"user"']) {
+        expect(out).not.toContain(bad);
+      }
+    }
   });
 
   it("property: no public message leaks detail", () => {

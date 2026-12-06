@@ -6,14 +6,14 @@
 
 Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
 
-It is open source (MIT) and self-hostable. Version 0.1a ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
+It is open source (MIT) and self-hostable. Version 0.1b ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
 
 ## Privacy model
 
 - **The public view shows status only.** Visitors see who is in the office and what kind of activity they are doing (coding, research, waiting...), plus a name and an optional project label.
 - **`detail` never reaches a public client.** Events may carry a `detail` object (tool name, target, exit code). The hub validates and stores it, but filtering happens on the server, in `packages/core`, before anything is sent over the WebSocket. An end-to-end test records every WebSocket frame and fails if a detail marker shows up.
 - **The adapter masks secrets** before it sends anything: known token formats, `NAME=value` and `Name: value` pairs whose name looks secret, `--token`-style flags, `Authorization` headers, and passwords in URLs. Masking is best-effort pattern matching. A value that only appears on the next line, for example in a YAML block, can get through, so use `NGANTOR_DETAIL=none` if your commands carry secrets in unusual shapes. `none` stops the adapter from sending detail at all.
-- **0.1a has no login**, so no one can see detail yet. Detail is accepted and kept so that 0.1b only has to add an authenticated channel.
+- **Detail is visible only after you sign in.** The hub has one admin account. Signed-in viewers get a separate WebSocket channel that carries `detail`, shown in a detail card and an activity feed. The public channel never carries it, and never carries the admin user name. Login failures are limited to 5 per IP per 15 minutes.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ These steps use the repository checkout. Package names below are what the packag
 3. **Install the Claude Code hook:**
 
    ```sh
-   npx @ngantor/claude-code install --url https://<your-hub>.workers.dev --token ngt_live_...
+   npx @ngantor/claude-code install --url https://YOUR_HUB.workers.dev --token ngt_live_...
    ```
 
    Until the package is published, build it (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
@@ -46,16 +46,50 @@ These steps use the repository checkout. Package names below are what the packag
 
    To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.
 
+4. **Set up login** (optional, needed to see detail). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. The script needs [Bun](https://bun.sh), like the token script.
+
+   ```sh
+   read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user YOUR_NAME
+   npx wrangler secret put NGANTOR_ADMIN_USER -c apps/cloudflare/wrangler.jsonc
+   npx wrangler secret put NGANTOR_ADMIN_PASSWORD_HASH -c apps/cloudflare/wrangler.jsonc
+   npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
+   ```
+
+   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
+
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
 ## Configuration
 
-| Setting                        | Where                                                                              | Values                                             | Default   |
-| ------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------- | --------- |
-| `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                            | `basic`   |
-| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it) | `project` |
-| `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                 | none      |
-| `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                      | none      |
+| Setting                        | Where                                                                              | Values                                                           | Default   |
+| ------------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- |
+| `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                                          | `basic`   |
+| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it)               | `project` |
+| `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                               | none      |
+| `NGANTOR_ADMIN_USER`           | hub secret                                                                         | the admin user name                                              | none      |
+| `NGANTOR_ADMIN_PASSWORD_HASH`  | hub secret                                                                         | `pbkdf2-sha256$<iterations>$<salt>$<hash>`, from `login-secrets` | none      |
+| `NGANTOR_SESSION_SECRET`       | hub secret                                                                         | random string, at least 32 characters                            | none      |
+| `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                                    | none      |
+
+## Editing the office map
+
+The office is drawn from a Tiled map at `packages/web/public/map/office.json` with its tileset image `packages/web/public/map/tileset.png`. To change the layout, open `office.json` in [Tiled](https://www.mapeditor.org/), edit it, and save it as JSON in the same place. The web client loads it as is; there is no build step for the map. The page checks it when it loads and shows "Peta kantor gagal dimuat." if something is off. Keep to these rules:
+
+- Orthogonal map with 16×16 px tiles, at most 256 tiles wide and high.
+- Exactly one tileset, embedded in the map (not a separate `.tsx` file), named `office`, using `tileset.png`. A tile with the custom bool property `blocked` set to true is a wall or furniture; tiles without properties are walkable.
+- A tile layer named `floor`, stored as CSV or an array (not base64).
+- An object layer named `spots` with point objects. Set each object's class (Type in older Tiled versions) to:
+  - `desk`, with an int property `index` from 0 to 7. All 8 desks are required;
+  - `door`, exactly one;
+  - `shelf`, `meeting`, `sofa` and `coffee`, at least one each.
+
+  Desks and the door must not sit on a blocked tile. Characters walk along paths found on the tile grid.
+
+Do **not** run `npm run export-map` after editing in Tiled. That script regenerates the _default_ office from the built-in art (`packages/web/scripts/default-office.ts` and `packages/web/src/art.ts`) and overwrites both `office.json` and `tileset.png`, so it throws your edits away. Use it only when you want the default map back, or after changing the built-in art:
+
+```sh
+npm run export-map -w packages/web   # overwrites office.json and tileset.png with the default office
+```
 
 ## Made with Ngantor
 
@@ -72,11 +106,11 @@ npm run e2e                                     # builds, starts wrangler dev, r
 
 ## Roadmap
 
-- **0.1a** (this release): public office, Cloudflare hub, Claude Code adapter.
-- **0.1b**: single-account login, detail panel for logged-in viewers, Tiled map with a CC0 tileset.
+- **0.1a**: public office, Cloudflare hub, Claude Code adapter.
+- **0.1b** (this release): single-account login, detail panel for logged-in viewers, Tiled map.
 - **0.2**: Hermes adapter.
 - **0.3**: Bun and Docker hub for VPS hosting.
 
 ## License
 
-[MIT](LICENSE) (c) 2026 Rizz. Graphics are drawn in code, see [CREDITS.md](CREDITS.md).
+[MIT](LICENSE) (c) 2026 Rizz. Graphics are our own, see [CREDITS.md](CREDITS.md).

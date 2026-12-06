@@ -1,11 +1,12 @@
 import type { PublicAgent, Status } from "@ngantor/core";
 import Phaser from "phaser";
-import { DESKS, DOOR, MAP, SPOTS, spotFor, TILE, type Tile, tileKey } from "./layout";
+import { TILE } from "./art";
+import { baseZoom, spotFor, walkSteps } from "./layout";
+import { keyOf, type OfficeMap, type Tile } from "./map";
 import { safeStatus } from "./panel";
 import {
   type Icon,
   iconKey,
-  OFFICE_KEY,
   personKey,
   registerTextures,
   SCREEN_KEYS,
@@ -16,8 +17,6 @@ import {
 } from "./sprites";
 import type { Store, StoreEvent } from "./store";
 
-const WORLD_W = MAP.w * TILE;
-const WORLD_H = MAP.h * TILE;
 const WALK_PX_PER_S = 48;
 const STEP_MS = 150;
 const BLINK_MS = 300;
@@ -47,12 +46,12 @@ const SCREEN_ON: ReadonlySet<Status> = new Set([
   "waiting",
   "arrived",
 ]);
-// Spots where the character faces away from the viewer: chairs, bookshelf, coffee counter.
-const FACING_UP = new Set([...DESKS, ...SPOTS.shelf, ...SPOTS.coffee].map(tileKey));
+const MAP_KEY = "office";
+const TILESET_KEY = "office-tiles";
+const TILESET_URL = "/map/tileset.png";
+const TILESET_NAME = "office";
 
-// The smallest integer zoom that is at least 2 and fills the stage width as far as integers allow.
-export const baseZoom = (stageWidth: number) => Math.max(2, Math.floor(stageWidth / WORLD_W));
-export const stageHeight = (stageWidth: number) => WORLD_H * baseZoom(stageWidth);
+export { stageHeight } from "./layout";
 
 interface Actor {
   agent: PublicAgent;
@@ -61,6 +60,8 @@ interface Actor {
   tag: HTMLSpanElement;
   target: Tile;
   tween: Phaser.Tweens.Tween | null;
+  // Bumped on every new walk so callbacks of an abandoned walk do nothing.
+  walk: number;
   leaving: boolean;
   variant: Variant;
 }
@@ -70,6 +71,11 @@ export interface OfficeOptions {
   tags: HTMLElement;
   store: Store;
   onSelect: (id: string | null) => void;
+  // Called when the office cannot be drawn although the map parsed (e.g. the tileset image failed).
+  onError: (err: Error) => void;
+  map: OfficeMap;
+  // The same document `map` was parsed from, handed to Phaser's Tiled loader.
+  mapJson: unknown;
 }
 
 export interface Office {
@@ -93,19 +99,36 @@ class OfficeScene extends Phaser.Scene {
   private selected: string | null = null;
   private seeded = false;
   private created = false;
-  private center = { x: WORLD_W / 2, y: WORLD_H / 2 };
+  private readonly worldW: number;
+  private readonly worldH: number;
+  // Spots where the character faces away from the viewer: chairs, bookshelf, coffee counter.
+  private readonly facingUp: Set<string>;
+  private center: { x: number; y: number };
   private userZoomed = false;
   private panTween: Phaser.Tweens.Tween | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
 
   constructor(private readonly opts: OfficeOptions) {
     super("office");
+    const { map } = opts;
+    this.worldW = map.w * map.tile;
+    this.worldH = map.h * map.tile;
+    this.center = { x: this.worldW / 2, y: this.worldH / 2 };
+    this.facingUp = new Set([...map.desks, ...map.spots.shelf, ...map.spots.coffee].map(keyOf));
+  }
+
+  preload(): void {
+    // A missing PNG comes back from the Worker as the SPA page, which fails to decode: same event.
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
+      if (file.key === TILESET_KEY) this.opts.onError(new Error(`${TILESET_URL} failed to load`));
+    });
+    this.load.image(TILESET_KEY, TILESET_URL);
   }
 
   create(): void {
     registerTextures(this);
-    this.add.image(0, 0, OFFICE_KEY).setOrigin(0, 0);
-    this.screens = DESKS.map((chair) => {
+    this.drawFloor();
+    this.screens = this.opts.map.desks.map((chair) => {
       const [x, y] = screenPos(chair);
       return this.add.image(x, y, SCREEN_KEYS.off).setOrigin(0, 0).setDepth(1);
     });
@@ -120,6 +143,20 @@ class OfficeScene extends Phaser.Scene {
     if (this.opts.store.agents.size > 0) this.onStore({ type: "snapshot" });
     this.created = true;
     if (this.selected) this.panTo(this.selected);
+  }
+
+  private drawFloor(): void {
+    this.cache.tilemap.add(MAP_KEY, {
+      format: Phaser.Tilemaps.Formats.TILED_JSON,
+      data: this.opts.mapJson,
+    });
+    const tilemap = this.make.tilemap({ key: MAP_KEY });
+    const tileset = tilemap.addTilesetImage(TILESET_NAME, TILESET_KEY);
+    if (!tileset) {
+      this.opts.onError(new Error("office map: tileset image could not be used"));
+      return;
+    }
+    tilemap.createLayer("floor", tileset, 0, 0);
   }
 
   // ---- store → actors ----
@@ -142,7 +179,7 @@ class OfficeScene extends Phaser.Scene {
   private occupiedBy(others: string): Set<string> {
     const out = new Set<string>();
     for (const [id, actor] of this.actors) {
-      if (id !== others && !actor.leaving) out.add(tileKey(actor.target));
+      if (id !== others && !actor.leaving) out.add(keyOf(actor.target));
     }
     return out;
   }
@@ -156,17 +193,18 @@ class OfficeScene extends Phaser.Scene {
         !existing.leaving &&
         prev.spot === agent.spot &&
         prev.desk === agent.desk &&
-        !occupied.has(tileKey(existing.target));
+        !occupied.has(keyOf(existing.target));
       existing.agent = agent;
       existing.leaving = false;
       existing.variant = variantFor(agent);
       existing.tag.textContent = tagText(agent);
       existing.tag.classList.toggle("sub", agent.parentId !== null);
-      if (!keep) this.moveTo(existing, spotFor(agent, occupied), instant);
+      if (!keep) this.moveTo(existing, spotFor(agent, occupied, this.opts.map), instant);
       return;
     }
 
-    const start = instant ? spotFor(agent, occupied) : DOOR;
+    const { map } = this.opts;
+    const start = instant ? spotFor(agent, occupied, map) : map.door;
     const variant = variantFor(agent);
     const sprite = this.add
       .image(start[0] * TILE, start[1] * TILE, personKey(variant, "front0"))
@@ -183,11 +221,12 @@ class OfficeScene extends Phaser.Scene {
       tag,
       target: start,
       tween: null,
+      walk: 0,
       leaving: false,
       variant,
     };
     this.actors.set(agent.id, actor);
-    if (!instant) this.moveTo(actor, spotFor(agent, occupied), false);
+    if (!instant) this.moveTo(actor, spotFor(agent, occupied, map), false);
   }
 
   private leave(id: string): void {
@@ -195,12 +234,13 @@ class OfficeScene extends Phaser.Scene {
     if (!actor || actor.leaving) return;
     actor.leaving = true;
     if (this.selected === id) this.opts.onSelect(null);
-    this.moveTo(actor, DOOR, false, () => this.destroyActor(id));
+    this.moveTo(actor, this.opts.map.door, false, () => this.destroyActor(id));
   }
 
   private destroyActor(id: string): void {
     const actor = this.actors.get(id);
     if (!actor) return;
+    actor.walk++;
     actor.tween?.stop();
     actor.sprite.destroy();
     actor.bubble.destroy();
@@ -208,29 +248,38 @@ class OfficeScene extends Phaser.Scene {
     this.actors.delete(id);
   }
 
+  // Walks tile by tile along a path that avoids blocked tiles. A new target cancels the current
+  // walk and re-routes from the tile the character is on at that moment.
   private moveTo(actor: Actor, tile: Tile, instant: boolean, done?: () => void): void {
     actor.target = tile;
+    const walk = ++actor.walk;
     actor.tween?.stop();
     actor.tween = null;
-    const x = tile[0] * TILE;
-    const y = tile[1] * TILE;
-    const dist = Math.hypot(x - actor.sprite.x, y - actor.sprite.y);
-    if (instant || reducedMotion() || dist < 1) {
-      actor.sprite.setPosition(x, y);
+    const steps =
+      instant || reducedMotion() ? [] : walkSteps(this.opts.map, actor.sprite, tile, WALK_PX_PER_S);
+    if (steps.length === 0) {
+      actor.sprite.setPosition(tile[0] * TILE, tile[1] * TILE);
       done?.();
       return;
     }
-    actor.tween = this.tweens.add({
-      targets: actor.sprite,
-      x,
-      y,
-      duration: (dist / WALK_PX_PER_S) * 1000,
-      ease: "Linear",
-      onComplete: () => {
+    const next = (i: number) => {
+      if (walk !== actor.walk) return;
+      const step = steps[i];
+      if (!step) {
         actor.tween = null;
         done?.();
-      },
-    });
+        return;
+      }
+      actor.tween = this.tweens.add({
+        targets: actor.sprite,
+        x: step.x,
+        y: step.y,
+        duration: step.ms,
+        ease: "Linear",
+        onComplete: () => next(i + 1),
+      });
+    };
+    next(0);
   }
 
   // ---- per frame ----
@@ -241,7 +290,7 @@ class OfficeScene extends Phaser.Scene {
     for (const actor of this.actors.values()) {
       const { sprite, bubble, agent } = actor;
       const moving = actor.tween !== null;
-      const facingUp = !moving && FACING_UP.has(tileKey(actor.target));
+      const facingUp = !moving && this.facingUp.has(keyOf(actor.target));
       const pose = moving
         ? Math.floor(time / STEP_MS) % 2
           ? "front1"
@@ -257,8 +306,8 @@ class OfficeScene extends Phaser.Scene {
       bubble.setPosition(sprite.x + 9, sprite.y - 8).setDepth(1000 + sprite.y);
 
       if (agent.desk !== null && !moving && !actor.leaving) {
-        const chair = DESKS[agent.desk];
-        if (chair && tileKey(chair) === tileKey(actor.target)) deskUser.set(agent.desk, actor);
+        const chair = this.opts.map.desks[agent.desk];
+        if (chair && keyOf(chair) === keyOf(actor.target)) deskUser.set(agent.desk, actor);
       }
     }
 
@@ -299,10 +348,10 @@ class OfficeScene extends Phaser.Scene {
   private setupCamera(): void {
     const cam = this.cameras.main;
     cam.setRoundPixels(true);
-    cam.setZoom(baseZoom(this.scale.width));
+    cam.setZoom(baseZoom(this.scale.width, this.opts.map));
     this.applyCenter();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => {
-      if (!this.userZoomed) cam.setZoom(baseZoom(this.scale.width));
+      if (!this.userZoomed) cam.setZoom(baseZoom(this.scale.width, this.opts.map));
       this.applyCenter();
     });
   }
@@ -314,8 +363,8 @@ class OfficeScene extends Phaser.Scene {
     const halfH = cam.height / cam.zoom / 2;
     const clamp = (v: number, half: number, size: number) =>
       half * 2 >= size ? size / 2 : Phaser.Math.Clamp(v, half, size - half);
-    this.center.x = clamp(this.center.x, halfW, WORLD_W);
-    this.center.y = clamp(this.center.y, halfH, WORLD_H);
+    this.center.x = clamp(this.center.x, halfW, this.worldW);
+    this.center.y = clamp(this.center.y, halfH, this.worldH);
     cam.centerOn(this.center.x, this.center.y);
   }
 

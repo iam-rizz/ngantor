@@ -1,9 +1,17 @@
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import type { NgantorEvent, OfficeState, ServerMessage } from "@ngantor/core";
+import {
+  type NgantorEvent,
+  type OfficeState,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  type ServerMessage,
+  signSession,
+} from "@ngantor/core";
 import { describe, expect, it } from "vitest";
+import worker from "../src/index";
 
-const { TEST_TOKEN } = env;
+const { TEST_TOKEN, TEST_ADMIN_USER, TEST_ADMIN_PASSWORD, NGANTOR_SESSION_SECRET } = env;
 const MARKER = "SECRET-MARKER-9f3a";
 const FIVE_MINUTES_MS = 5 * 60_000;
 
@@ -30,13 +38,20 @@ const office = () => env.OFFICE.get(env.OFFICE.idFromName("default"));
 interface Client {
   ws: WebSocket;
   frames: string[];
+  closed: Promise<{ code: number; reason: string }>;
   next(): Promise<ServerMessage>;
 }
 
-async function connect(): Promise<Client> {
-  const res = await exports.default.fetch("https://hub.test/ws", {
-    headers: { Upgrade: "websocket" },
-  });
+const sessionCookie = async (now = Date.now()) =>
+  `${SESSION_COOKIE}=${await signSession(TEST_ADMIN_USER, NGANTOR_SESSION_SECRET ?? "", now)}`;
+
+async function connect(
+  headers: Record<string, string> = {},
+  fetcher: (req: Request) => Response | Promise<Response> = (req) => exports.default.fetch(req),
+): Promise<Client> {
+  const res = await fetcher(
+    new Request("https://hub.test/ws", { headers: { Upgrade: "websocket", ...headers } }),
+  );
   expect(res.status).toBe(101);
   const ws = res.webSocket;
   if (!ws) throw new Error("no websocket on response");
@@ -47,10 +62,14 @@ async function connect(): Promise<Client> {
     frames.push(String(e.data));
     for (const w of waiters.splice(0)) w();
   });
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    ws.addEventListener("close", (e) => resolve({ code: e.code, reason: e.reason }));
+  });
   ws.accept();
   return {
     ws,
     frames,
+    closed,
     async next() {
       while (cursor >= frames.length) {
         await new Promise<void>((resolve) => waiters.push(resolve));
@@ -69,7 +88,12 @@ describe("public websocket", () => {
 
   it("new client receives snapshot", async () => {
     const c = await connect();
-    expect(await c.next()).toEqual({ v: 1, type: "snapshot", agents: expect.any(Array) });
+    expect(await c.next()).toEqual({
+      v: 1,
+      type: "snapshot",
+      mode: "public",
+      agents: expect.any(Array),
+    });
     c.ws.close();
   });
 
@@ -133,5 +157,124 @@ describe("public websocket", () => {
     expect(alarm).not.toBeNull();
     expect(alarm as number).toBeGreaterThan(Date.now());
     expect(alarm as number).toBeLessThanOrEqual(Date.now() + FIVE_MINUTES_MS + 1000);
+  });
+});
+
+describe("detail websocket", () => {
+  it("cookie holder gets a detail snapshot with user and activity", async () => {
+    await ingest(event({ agentId: "snap1", kind: "activity", activity: "coding" }));
+    const c = await connect({ Cookie: await sessionCookie() });
+    const snap = await c.next();
+    expect(snap).toMatchObject({ type: "snapshot", mode: "detail", user: TEST_ADMIN_USER });
+    if (snap.type !== "snapshot" || snap.mode !== "detail") throw new Error("not detail");
+    expect(snap.activity.some((a) => a.agentId === "snap1")).toBe(true);
+    c.ws.close();
+  });
+
+  it("public and detail clients each get their own stream", async () => {
+    const pub = await connect();
+    const det = await connect({ Cookie: await sessionCookie() });
+    await pub.next();
+    await det.next();
+    await ingest(
+      event({
+        agentId: "split1",
+        kind: "activity",
+        activity: "coding",
+        detail: { command: MARKER },
+      }),
+    );
+    const seen: string[] = [];
+    while (!(seen.includes("upsert") && seen.includes("activity"))) {
+      const m = await det.next();
+      seen.push(m.type);
+      if (m.type === "upsert") expect(JSON.stringify(m)).toContain(MARKER);
+      if (m.type === "activity") expect(JSON.stringify(m)).toContain(MARKER);
+    }
+    await pub.next();
+    for (const f of pub.frames) {
+      expect(f).not.toContain(MARKER);
+      expect(f).not.toContain('"detail"');
+      expect(f).not.toContain('"activity"');
+      expect(f).not.toContain('"user"');
+    }
+    pub.ws.close();
+    det.ws.close();
+  });
+
+  it("an admin name outside Latin-1 logs in and gets its detail snapshot", async () => {
+    expect(TEST_ADMIN_USER).toBe("Rizky Ñandú 😀");
+    const res = await exports.default.fetch("https://hub.test/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": "203.0.113.77" },
+      body: JSON.stringify({ username: TEST_ADMIN_USER, password: TEST_ADMIN_PASSWORD }),
+    });
+    expect(res.status).toBe(204);
+    const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(cookie.startsWith(`${SESSION_COOKIE}=`)).toBe(true);
+    const c = await connect({ Cookie: cookie });
+    const snap = await c.next();
+    expect(snap).toMatchObject({ type: "snapshot", mode: "detail" });
+    if (snap.type !== "snapshot" || snap.mode !== "detail") throw new Error("not detail");
+    expect(snap.user).toBe(TEST_ADMIN_USER);
+    c.ws.close();
+  });
+
+  it("forged channel headers are ignored", async () => {
+    const c = await connect({
+      "X-Ngantor-Channel": "detail",
+      "x-ngantor-session-exp": String(Date.now() + 60_000),
+    });
+    const snap = await c.next();
+    expect(snap).toMatchObject({ type: "snapshot", mode: "public" });
+    expect(JSON.stringify(snap)).not.toContain('"user"');
+    c.ws.close();
+  });
+
+  it("invalid or expired cookie falls back to public", async () => {
+    const expired = await sessionCookie(Date.now() - SESSION_TTL_MS - 1000);
+    const tampered = `${await sessionCookie()}x`;
+    for (const cookie of [expired, tampered, `${SESSION_COOKIE}=garbage`]) {
+      const c = await connect({ Cookie: cookie });
+      expect(await c.next()).toMatchObject({ type: "snapshot", mode: "public" });
+      c.ws.close();
+    }
+  });
+
+  it("expired detail socket is closed with 4001 before the next broadcast", async () => {
+    const c = await connect({ Cookie: await sessionCookie(Date.now() - SESSION_TTL_MS + 1000) });
+    expect(await c.next()).toMatchObject({ mode: "detail" });
+    await new Promise((r) => setTimeout(r, 1500));
+    await ingest(event({ agentId: "late1" }));
+    expect(await c.closed).toEqual({ code: 4001, reason: "session_expired" });
+    expect(c.frames).toHaveLength(1);
+  });
+
+  it("without login secrets every client is public", async () => {
+    const cookie = await sessionCookie();
+    const ctx = createExecutionContext();
+    const bare = { ...env, NGANTOR_SESSION_SECRET: undefined } as unknown as Env;
+    const c = await connect({ Cookie: cookie }, (req) => worker.fetch(req, bare, ctx));
+    expect(await c.next()).toMatchObject({ type: "snapshot", mode: "public" });
+    c.ws.close();
+  });
+
+  it("activity is sent for accepted events even without state changes", async () => {
+    const det = await connect({ Cookie: await sessionCookie() });
+    await det.next();
+    await ingest(event({ agentId: "nochg1" }));
+    await ingest(event({ agentId: "nochg1", kind: "activity", activity: "coding" }));
+    await ingest(event({ agentId: "nochg1", kind: "activity", activity: "coding" }));
+    let activities = 0;
+    while (activities < 3) {
+      if ((await det.next()).type === "activity") activities++;
+    }
+    // an ignored event (end of unknown agent) produces nothing
+    await ingest(event({ agentId: "ghost", kind: "session.end" }));
+    await ingest(event({ agentId: "nochg1", kind: "session.end" }));
+    let msg = await det.next();
+    while (msg.type !== "activity") msg = await det.next();
+    expect(msg).toMatchObject({ item: { agentId: "nochg1", kind: "session.end" } });
+    det.ws.close();
   });
 });

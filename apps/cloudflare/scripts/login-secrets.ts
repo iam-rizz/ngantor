@@ -1,0 +1,53 @@
+// Usage: read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user rizz
+import { text } from "node:stream/consumers";
+import { base64urlEncode, hashPassword, MAX_CREDENTIAL_CHARS } from "@ngantor/core";
+
+const MIN_PASSWORD_LENGTH = 12;
+const SESSION_SECRET_BYTES = 32;
+const WRANGLER_CONFIG = "apps/cloudflare/wrangler.jsonc";
+
+function usage(reason: string): never {
+  console.error(reason);
+  console.error(
+    'Usage: printf %s "$PASSWORD" | npm run -s login-secrets -w apps/cloudflare -- --user YOUR_NAME',
+  );
+  console.error(
+    `The user name must be 1-${MAX_CREDENTIAL_CHARS} characters. The password is read from stdin (${MIN_PASSWORD_LENGTH}-${MAX_CREDENTIAL_CHARS} characters).`,
+  );
+  process.exit(1);
+}
+
+const userFlag = process.argv.indexOf("--user");
+if (userFlag < 0 || process.argv[userFlag + 1] === undefined) usage("Missing --user YOUR_NAME.");
+const user = process.argv[userFlag + 1] ?? "";
+if (user.length === 0) usage("User name is empty.");
+// The hub answers longer credentials with 400, so such a login could never succeed.
+if (user.length > MAX_CREDENTIAL_CHARS) {
+  usage(`User name is too long (max ${MAX_CREDENTIAL_CHARS} characters).`);
+}
+
+const password = await text(process.stdin);
+if (password.length === 0) usage("Password is empty (nothing on stdin).");
+if (password.length < MIN_PASSWORD_LENGTH) {
+  usage(`Password is too short (min ${MIN_PASSWORD_LENGTH} characters).`);
+}
+if (password.length > MAX_CREDENTIAL_CHARS) {
+  usage(`Password is too long (max ${MAX_CREDENTIAL_CHARS} characters).`);
+}
+
+const hash = await hashPassword(password);
+const sessionSecret = base64urlEncode(crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES)));
+
+const secrets: [string, string][] = [
+  ["NGANTOR_ADMIN_USER", user],
+  ["NGANTOR_ADMIN_PASSWORD_HASH", hash],
+  ["NGANTOR_SESSION_SECRET", sessionSecret],
+];
+
+console.log(
+  "Set these three secrets on the hub from the repo root (run each command, paste the value when asked):\n",
+);
+for (const [name, value] of secrets) {
+  console.log(`  npx wrangler secret put ${name} -c ${WRANGLER_CONFIG}`);
+  console.log(`  # value: ${value}\n`);
+}

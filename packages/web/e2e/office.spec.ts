@@ -104,3 +104,57 @@ test("office - adapter end to end", async ({ page }) => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("office - map 404 shows a notice and the panel still works", async ({ page, request }) => {
+  await page.route("**/map/office.json", (route) => route.fulfill({ status: 404, body: "nope" }));
+  await page.goto("/");
+  await expect(page.getByText("Peta kantor gagal dimuat.")).toBeVisible();
+  const name = unique("dave");
+  expect(await ingest(request, codingEvent(name))).toBe(202);
+  await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
+});
+
+test("office - a new target mid-walk ends at the new target", async ({ page, request }) => {
+  await page.goto("/");
+  const name = unique("erin");
+  const tag = page.locator("#tags .tag").filter({ hasText: name });
+  // A tag outside the camera is hidden and keeps its last on-screen transform, which is stale;
+  // on the 390 px viewport the final spot can be off-screen, so report that as "hidden".
+  const pos = () =>
+    tag.evaluate((el) =>
+      (el as HTMLElement).hidden ? "hidden" : (el as HTMLElement).style.transform,
+    );
+
+  expect(await ingest(request, codingEvent(name))).toBe(202);
+  await expect(tag).toBeAttached();
+  // The walk from the door takes seconds; redirect while it is still under way.
+  await page.waitForTimeout(400);
+  expect(
+    await ingest(request, {
+      agentId: name,
+      kind: "activity",
+      activity: "research",
+      label: { name },
+    }),
+  ).toBe(202);
+
+  // Settled once the position stops changing.
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const cur = await pos();
+        const stable = cur === last;
+        last = cur;
+        return stable;
+      },
+      { intervals: [1500], timeout: 30_000 },
+    )
+    .toBe(true);
+  const walked = await pos();
+
+  // A reload places the agent straight on its current spot; the walk must have ended there.
+  await page.reload();
+  await expect(tag).toBeAttached();
+  await expect.poll(pos).toBe(walked);
+});

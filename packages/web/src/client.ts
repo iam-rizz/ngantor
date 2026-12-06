@@ -12,11 +12,15 @@ export interface ConnectOptions {
   clearTimeout?: typeof clearTimeout;
   doc?: Document;
   random?: () => number;
+  now?: () => number;
+  // Called on close 4001 so the owner can drop stale detail state (e.g. store.reset()).
+  onSessionExpired?: () => void;
 }
 
 const BASE_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30_000;
 const JITTER = 0.2;
+const SESSION_EXPIRED_LOOP_MS = 5000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
@@ -24,12 +28,22 @@ export function defaultWsUrl(loc: Location): string {
   return `${loc.protocol === "https:" ? "wss" : "ws"}://${loc.host}/ws`;
 }
 
-export function connect(opts: ConnectOptions): { close(): void } {
+export interface Connection {
+  close(): void;
+  reconnect(): void;
+}
+
+// The hub closes an expired detail socket with this code; the viewer should fall back to public at once.
+const CLOSE_SESSION_EXPIRED = 4001;
+
+export function connect(opts: ConnectOptions): Connection {
   const WS = opts.WebSocketImpl ?? WebSocket;
   const setT = opts.setTimeout ?? globalThis.setTimeout.bind(globalThis);
   const clearT = opts.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
   const doc = opts.doc ?? globalThis.document;
   const random = opts.random ?? Math.random;
+  const now = opts.now ?? Date.now;
+  let lastExpiredAt = Number.NEGATIVE_INFINITY;
 
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -76,8 +90,22 @@ export function connect(opts: ConnectOptions): { close(): void } {
         // Malformed frame from the wire: drop it and keep the socket.
       }
     });
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (e) => {
       if (ws !== socket || closed) return;
+      if ((e as CloseEvent).code === CLOSE_SESSION_EXPIRED) {
+        opts.onSessionExpired?.();
+        const t = now();
+        const looping = t - lastExpiredAt < SESSION_EXPIRED_LOOP_MS;
+        lastExpiredAt = t;
+        // A repeat within seconds means reopening is not fixing it: back off normally.
+        if (looping) {
+          scheduleReconnect();
+        } else {
+          delay = BASE_DELAY_MS;
+          open();
+        }
+        return;
+      }
       scheduleReconnect();
     });
   }
@@ -91,6 +119,15 @@ export function connect(opts: ConnectOptions): { close(): void } {
   open();
 
   return {
+    reconnect() {
+      if (closed) return;
+      cancelTimer();
+      const old = socket;
+      socket = null;
+      old?.close();
+      delay = BASE_DELAY_MS;
+      open();
+    },
     close() {
       closed = true;
       cancelTimer();

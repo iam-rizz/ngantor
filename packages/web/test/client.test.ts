@@ -34,22 +34,23 @@ class FakeWS {
     this.readyState = 1;
     this.emit("open");
   }
-  drop() {
+  drop(code?: number) {
     this.readyState = 3;
-    this.emit("close");
+    this.emit("close", code === undefined ? {} : { code });
   }
   close() {
     this.readyState = 3;
   }
 }
 
-function setup(random = () => 0.5, failNext = 0) {
+function setup(random = () => 0.5, failNext = 0, clock = { t: 0 }) {
   FakeWS.instances = [];
   FakeWS.failNext = failNext;
   const timers = new Map<number, { fn: () => void; ms: number }>();
   let next = 1;
   const statuses: string[] = [];
   const doc = document.implementation.createHTMLDocument("t");
+  const expired = { count: 0 };
   const store = new Store();
   const handle = connect({
     url: "ws://x/ws",
@@ -65,6 +66,10 @@ function setup(random = () => 0.5, failNext = 0) {
     }) as unknown as typeof clearTimeout,
     doc,
     random,
+    now: () => clock.t,
+    onSessionExpired: () => {
+      expired.count++;
+    },
   });
   const pending = () => [...timers.values()];
   const fire = () => {
@@ -73,7 +78,7 @@ function setup(random = () => 0.5, failNext = 0) {
     t.fn();
   };
   const last = () => FakeWS.instances[FakeWS.instances.length - 1] as FakeWS;
-  return { store, handle, statuses, doc, pending, fire, last, timers };
+  return { store, handle, statuses, doc, pending, fire, last, timers, expired, clock };
 }
 
 describe("defaultWsUrl", () => {
@@ -186,5 +191,64 @@ describe("connect", () => {
     Object.defineProperty(t.doc, "visibilityState", { value: "visible", configurable: true });
     t.doc.dispatchEvent(new Event("visibilitychange"));
     expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it("reconnects immediately after close code 4001", () => {
+    const t = setup();
+    for (let i = 0; i < 3; i++) {
+      t.last().drop();
+      t.fire();
+    }
+    const before = FakeWS.instances.length;
+    t.last().drop(4001);
+    expect(FakeWS.instances).toHaveLength(before + 1);
+    expect(t.pending()).toHaveLength(0);
+    expect(t.statuses.at(-1)).toBe("connecting");
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(1000);
+  });
+
+  it("reconnect() opens a fresh socket at once", () => {
+    const t = setup();
+    t.last().open();
+    for (let i = 0; i < 3; i++) {
+      t.last().drop();
+      t.fire();
+    }
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(8000);
+    const old = t.last();
+    t.handle.reconnect();
+    expect(FakeWS.instances).toHaveLength(5);
+    expect(t.last()).not.toBe(old);
+    expect(t.pending()).toHaveLength(0);
+    old.drop();
+    expect(t.pending()).toHaveLength(0);
+    t.last().drop();
+    expect(t.pending()[0]?.ms).toBe(1000);
+  });
+
+  it("reconnect() after close() does nothing", () => {
+    const t = setup();
+    t.handle.close();
+    t.handle.reconnect();
+    expect(FakeWS.instances).toHaveLength(1);
+  });
+
+  it("calls onSessionExpired on 4001 and falls back to backoff on a repeat within 5 s", () => {
+    const t = setup();
+    t.last().drop(4001);
+    expect(t.expired.count).toBe(1);
+    expect(FakeWS.instances).toHaveLength(2);
+    t.clock.t = 4000;
+    t.last().drop(4001);
+    expect(t.expired.count).toBe(2);
+    expect(FakeWS.instances).toHaveLength(2);
+    expect(t.pending()).toHaveLength(1);
+    expect(t.statuses.at(-1)).toBe("reconnecting");
+    t.fire();
+    t.clock.t = 20000;
+    t.last().drop(4001);
+    expect(FakeWS.instances).toHaveLength(4);
   });
 });
