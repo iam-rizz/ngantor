@@ -110,7 +110,8 @@ function row(a: PublicAgent, selected: boolean, now: number): HTMLButtonElement 
   const meta = [a.project, a.parentId !== null ? "asisten" : undefined].filter(Boolean).join(" · ");
   const small = el("small", undefined, meta ? `${meta} · ` : "");
   const since = new Date(a.since);
-  if (!Number.isNaN(since.getTime())) {
+  // The waiting badge already shows how long, and the extra text overflows a phone-width row.
+  if (status !== "waiting" && !Number.isNaN(since.getTime())) {
     const time = el("time", undefined, `sejak ${timeFmt.format(since)}`);
     time.dateTime = since.toISOString();
     small.append(time);

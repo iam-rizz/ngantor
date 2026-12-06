@@ -28,6 +28,9 @@ const TAP_SLOP_PX = 6;
 const PICK_RADIUS = 14;
 const RING_COLOR = 0xf08c2e;
 const RING_PULSE_MS = 700;
+const RING_SIZE = 14;
+// Centre of the 10 px hand bubble, which sits at (+9, -8) from the sprite.
+const RING_OFFSET = { x: 14, y: -3 };
 
 const ICON: Partial<Record<Status, Icon>> = {
   coding: "dots",
@@ -60,8 +63,8 @@ interface Actor {
   agent: PublicAgent;
   sprite: Phaser.GameObjects.Image;
   bubble: Phaser.GameObjects.Image;
-  // Orange ring at the feet of a waiting character; not themeable.
-  ring: Phaser.GameObjects.Ellipse;
+  // Ring around the hand bubble while waiting; created and torn down with the status.
+  ring: { shape: Phaser.GameObjects.Ellipse; pulse: Phaser.Tweens.Tween | null } | null;
   tag: HTMLSpanElement;
   // Tag size, measured once per text; reading offsetWidth every frame would force layout.
   tagSize: { text: string; w: number; h: number } | null;
@@ -217,20 +220,6 @@ class OfficeScene extends Phaser.Scene {
       .image(start[0] * TILE, start[1] * TILE, personKey(variant, "front0"))
       .setOrigin(0, 0);
     const bubble = this.add.image(0, 0, iconKey("dots")).setOrigin(0, 0).setVisible(false);
-    const ring = this.add
-      .ellipse(0, 0, TILE + 2, 8)
-      .setStrokeStyle(1, RING_COLOR)
-      .setOrigin(0.5, 0.5)
-      .setVisible(false);
-    if (!reducedMotion()) {
-      this.tweens.add({
-        targets: ring,
-        alpha: 0.35,
-        duration: RING_PULSE_MS,
-        yoyo: true,
-        repeat: -1,
-      });
-    }
     const tag = document.createElement("span");
     tag.className = agent.parentId !== null ? "tag sub" : "tag";
     tag.textContent = tagText(agent);
@@ -239,7 +228,7 @@ class OfficeScene extends Phaser.Scene {
       agent,
       sprite,
       bubble,
-      ring,
+      ring: null,
       tag,
       tagSize: null,
       target: start,
@@ -260,6 +249,30 @@ class OfficeScene extends Phaser.Scene {
     this.moveTo(actor, this.opts.map.door, false, () => this.destroyActor(id));
   }
 
+  private addRing(actor: Actor): void {
+    const shape = this.add
+      .ellipse(0, 0, RING_SIZE, RING_SIZE)
+      .setStrokeStyle(1, RING_COLOR)
+      .setOrigin(0.5, 0.5);
+    // Read at creation so a change of the OS setting applies to the next ring.
+    const pulse = reducedMotion()
+      ? null
+      : this.tweens.add({
+          targets: shape,
+          alpha: 0.35,
+          duration: RING_PULSE_MS,
+          yoyo: true,
+          repeat: -1,
+        });
+    actor.ring = { shape, pulse };
+  }
+
+  private dropRing(actor: Actor): void {
+    actor.ring?.pulse?.stop();
+    actor.ring?.shape.destroy();
+    actor.ring = null;
+  }
+
   private destroyActor(id: string): void {
     const actor = this.actors.get(id);
     if (!actor) return;
@@ -267,7 +280,7 @@ class OfficeScene extends Phaser.Scene {
     actor.tween?.stop();
     actor.sprite.destroy();
     actor.bubble.destroy();
-    actor.ring.destroy();
+    this.dropRing(actor);
     actor.tag.remove();
     this.actors.delete(id);
   }
@@ -312,7 +325,7 @@ class OfficeScene extends Phaser.Scene {
     const still = reducedMotion();
     const deskUser = new Map<number, Actor>();
     for (const actor of this.actors.values()) {
-      const { sprite, bubble, ring, agent } = actor;
+      const { sprite, bubble, agent } = actor;
       const moving = actor.tween !== null;
       const facingUp = !moving && this.facingUp.has(keyOf(actor.target));
       const pose = moving
@@ -328,10 +341,12 @@ class OfficeScene extends Phaser.Scene {
       bubble.setVisible(!moving && !actor.leaving && icon !== undefined);
       if (icon) bubble.setTexture(iconKey(icon));
       bubble.setPosition(sprite.x + 9, sprite.y - 8).setDepth(1000 + sprite.y);
-      ring
-        .setVisible(!actor.leaving && safeStatus(agent.status) === "waiting")
-        .setPosition(sprite.x + TILE / 2, sprite.y + TILE - 2)
-        .setDepth(9 + sprite.y);
+      const waiting = !actor.leaving && safeStatus(agent.status) === "waiting";
+      if (waiting && !actor.ring) this.addRing(actor);
+      else if (!waiting && actor.ring) this.dropRing(actor);
+      actor.ring?.shape
+        .setPosition(sprite.x + RING_OFFSET.x, sprite.y + RING_OFFSET.y)
+        .setDepth(1000 + sprite.y);
 
       if (agent.desk !== null && !moving && !actor.leaving) {
         const chair = this.opts.map.desks[agent.desk];

@@ -78,9 +78,10 @@ describe("renderPanel", () => {
   });
 
   it("waiting agent shows text badge, not color only", () => {
-    renderPanel(root, view({ agents: [agent({ status: "waiting" })], selected: null }));
+    const now = Date.parse("2026-12-05T00:05:10.000Z");
+    renderPanel(root, view({ now, agents: [agent({ status: "waiting" })], selected: null }));
     const badge = rows()[0].querySelector(".st");
-    expect(badge?.textContent?.startsWith("Menunggu kamu")).toBe(true);
+    expect(badge?.textContent).toBe("Menunggu kamu · 5 mnt");
     expect(badge?.classList.contains("st-waiting")).toBe(true);
     expect(rows()[0].querySelector(".dot")).not.toBeNull();
   });
@@ -362,5 +363,25 @@ describe("waiting agents", () => {
     expect(waiting?.textContent).toContain("Menunggu kamu · 3 mnt");
     expect(coding?.classList.contains("row-waiting")).toBe(false);
     expect(coding?.textContent).toContain("Sedang coding");
+  });
+
+  it("waiting row drops the since time but keeps project and asisten", () => {
+    renderPanel(
+      root,
+      view({
+        agents: [
+          agent({ id: "p", status: "coding" }),
+          agent({ id: "w", parentId: "p", desk: null, status: "waiting" }),
+        ],
+      }),
+    );
+    const waiting = rows().find((r) => r.dataset.id === "w");
+    expect(waiting?.querySelector("time")).toBeNull();
+    expect(waiting?.querySelector("small")?.textContent).toContain("ngantor · asisten");
+    expect(
+      rows()
+        .find((r) => r.dataset.id === "p")
+        ?.querySelector("time"),
+    ).not.toBeNull();
   });
 });
