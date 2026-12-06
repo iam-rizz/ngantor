@@ -17,6 +17,8 @@ function errorText(r: Extract<LoginResult, { ok: false }>): string {
       return `Terlalu banyak percobaan. Coba lagi dalam ${Math.max(1, Math.ceil((r.retryAfterS ?? DEFAULT_LOCK_SECONDS) / SECONDS_PER_MINUTE))} menit.`;
     case "login_disabled":
       return "Login belum diatur di hub ini.";
+    case "https_required":
+      return "Login hanya bisa lewat HTTPS. Buka hub ini dengan https://.";
     case "network":
       return "Tidak bisa menghubungi hub. Coba lagi.";
   }

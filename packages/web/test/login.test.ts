@@ -82,6 +82,11 @@ describe("openLoginModal", () => {
     expect(submitBtn().disabled).toBe(false);
   });
 
+  it("shows the https message", async () => {
+    await submitWith(async () => ({ ok: false, error: "https_required" }));
+    expect(error().textContent).toBe("Login hanya bisa lewat HTTPS. Buka hub ini dengan https://.");
+  });
+
   it("shows login_disabled message", async () => {
     await submitWith(async () => ({ ok: false, error: "login_disabled" }));
     expect(error().textContent).toBe("Login belum diatur di hub ini.");

@@ -8,6 +8,19 @@ const stub = (res: Response | Error) =>
   }) as unknown as typeof fetch;
 
 describe("login", () => {
+  it("maps 403 https_required, other 403 stays network", async () => {
+    expect(
+      await login("u", "p", stub(new Response('{"error":"https_required"}', { status: 403 }))),
+    ).toEqual({ ok: false, error: "https_required" });
+    expect(
+      await login("u", "p", stub(new Response('{"error":"bad_origin"}', { status: 403 }))),
+    ).toEqual({ ok: false, error: "network" });
+    expect(await login("u", "p", stub(new Response("nope", { status: 403 })))).toEqual({
+      ok: false,
+      error: "network",
+    });
+  });
+
   it("maps 204, 401, 429 with Retry-After, 503 and a network error", async () => {
     expect(await login("u", "p", stub(new Response(null, { status: 204 })))).toEqual({ ok: true });
     expect(await login("u", "p", stub(new Response("{}", { status: 401 })))).toEqual({
@@ -50,7 +63,10 @@ describe("login", () => {
     expect(seen?.init.method).toBe("POST");
     expect(seen?.init.credentials).toBe("same-origin");
     expect(new Headers(seen?.init.headers).get("content-type")).toBe("application/json");
-    expect(JSON.parse(String(seen?.init.body))).toEqual({ username: "alice", password: "pw" });
+    expect(JSON.parse(String(seen?.init.body))).toEqual({
+      username: "alice",
+      password: "pw",
+    });
   });
 });
 
