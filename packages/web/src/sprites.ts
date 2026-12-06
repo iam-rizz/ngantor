@@ -19,7 +19,7 @@ export type Variant = (typeof VARIANTS)[number];
 
 let palette: readonly number[] = SHIRTS;
 export const setShirtPalette = (colors: readonly number[]): void => {
-  if (colors.length > 0) palette = colors;
+  if (colors.length > 0) palette = colors.slice(0, MAX_SHIRT_SLOTS);
 };
 export const shirtPalette = (): readonly number[] => palette;
 

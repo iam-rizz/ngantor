@@ -8,6 +8,7 @@ export interface Theme {
 
 export const MAX_UNIFORMS = 8;
 export const MAX_NAME_LENGTH = 40;
+const THEME_TIMEOUT_MS = 3000;
 const THEME_URL = "/theme.json";
 const SUPPORTED_VERSION = 1;
 const MIN_CONTRAST = 3;
@@ -44,8 +45,8 @@ export function parseTheme(raw: unknown, warn: (msg: string) => void = () => {})
   }
   const theme = fallback();
 
-  const { name } = obj;
-  if (typeof name === "string" && name.length > 0 && name.length <= MAX_NAME_LENGTH) {
+  const name = typeof obj.name === "string" ? obj.name.trim() : "";
+  if (name.length > 0 && name.length <= MAX_NAME_LENGTH) {
     theme.name = name;
   } else {
     warn(`theme.json: "name" must be 1-${MAX_NAME_LENGTH} characters, using default`);
@@ -87,7 +88,10 @@ const warnToConsole = (msg: string) => console.warn(msg);
 
 export async function loadTheme(fetchFn: typeof fetch, url = THEME_URL): Promise<Theme> {
   try {
-    const res = await fetchFn(url, { cache: "no-store" });
+    const res = await fetchFn(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(THEME_TIMEOUT_MS),
+    });
     if (!res.ok) {
       warnToConsole(`theme.json: HTTP ${res.status}, using defaults`);
       return parseTheme(null);

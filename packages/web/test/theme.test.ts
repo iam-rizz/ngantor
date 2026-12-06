@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import publicRaw from "../public/theme.json?raw";
-import { SHIRTS } from "../src/sprites";
+import { SHIRTS, setShirtPalette, shirtPalette } from "../src/sprites";
 import { applyTheme, DEFAULT_THEME, loadTheme, parseTheme } from "../src/theme";
 
 const publicJson = JSON.parse(publicRaw);
@@ -18,6 +18,7 @@ describe("parseTheme", () => {
     ["empty name", { name: "" }],
     ["41-char name", { name: "x".repeat(41) }],
     ["numeric name", { name: 7 }],
+    ["blank name", { name: "   \t " }],
   ])("falls back on %s alone", (_l, patch) => {
     const warn = vi.fn();
     const t = parseTheme({ ...good(), ...patch, accent: "#2e86e4" }, warn);
@@ -92,7 +93,32 @@ describe("loadTheme", () => {
     const f = vi.fn(async () => res(JSON.stringify({ ...good(), name: "Kantor" })));
     const t = await loadTheme(f as unknown as typeof fetch);
     expect(t.name).toBe("Kantor");
-    expect(f).toHaveBeenCalledWith("/theme.json", { cache: "no-store" });
+    expect(f).toHaveBeenCalledWith("/theme.json", {
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
+  });
+  it("trims the name", () => {
+    expect(parseTheme({ ...good(), name: "  Kantor  " }).name).toBe("Kantor");
+  });
+  it("aborts a hung fetch after the timeout and returns defaults", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const f = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            signal = init.signal as AbortSignal;
+            signal.addEventListener("abort", () => rej(signal?.reason));
+          }),
+      );
+      const p = loadTheme(f as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await p).toEqual(DEFAULT_THEME);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("returns defaults on a rejected fetch", async () => {
     const f = vi.fn(async () => {
@@ -130,5 +156,15 @@ describe("applyTheme", () => {
   it("sets --accent on the root", () => {
     applyTheme(document, { ...DEFAULT_THEME, accent: "#112233" });
     expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#112233");
+  });
+});
+
+describe("setShirtPalette", () => {
+  it("clamps to 8 slots, ignores an empty palette", () => {
+    setShirtPalette(Array.from({ length: 20 }, (_, i) => i));
+    expect(shirtPalette()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    setShirtPalette([]);
+    expect(shirtPalette()).toHaveLength(8);
+    setShirtPalette([...SHIRTS]);
   });
 });

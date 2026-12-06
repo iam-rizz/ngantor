@@ -86,12 +86,15 @@ const select = (id: string | null) => {
 
 // The panel and the live connection do not wait for the map or the theme, and keep working if
 // either fails. Textures are baked when the scene starts, so the palette must be set before then.
-const themeReady = loadTheme((url, init) => fetch(url, init)).then((theme) => {
-  officeName = theme.name;
-  setShirtPalette(theme.uniforms);
-  applyTheme(document, theme);
-  render();
-});
+// A failure while applying the theme is logged here and never reaches the map error handler.
+const themeReady = loadTheme((url, init) => fetch(url, init))
+  .then((theme) => {
+    officeName = theme.name;
+    setShirtPalette(theme.uniforms);
+    applyTheme(document, theme);
+    render();
+  })
+  .catch((err) => console.error("theme could not be applied", err));
 Promise.all([fetchOfficeMap((url) => fetch(url), MAP_URL), themeReady])
   .then(([{ map, json }]) => {
     officeMap = map;
