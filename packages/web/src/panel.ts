@@ -2,6 +2,7 @@ import type { DetailAgent, PublicAgent, Status } from "@ngantor/core";
 import { describeDetail, sourceLabel } from "./detail";
 import { STATUS_LABEL, safeStatus } from "./labels";
 import type { FeedItem } from "./store";
+import { waitingLabel } from "./waiting";
 
 export { STATUS_LABEL, safeStatus };
 
@@ -16,6 +17,7 @@ export interface PanelView {
   selected: string | null;
   mode: "public" | "detail";
   feed: FeedItem[];
+  now: number;
 }
 
 export const EMPTY_TEXT = "Kantor sepi. Belum ada agent yang bekerja.";
@@ -68,7 +70,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-// Parents in desk order, each followed by its subagents; a subagent whose parent is gone stands alone.
+// Groups (a parent plus its subagents) are ranked by their most urgent member: waiting, then
+// error, then the rest in desk order. A subagent whose parent is gone stands alone.
 export function orderAgents(agents: PublicAgent[]): PublicAgent[] {
   const ids = new Set(agents.map((a) => a.id));
   const isTop = (a: PublicAgent) => a.parentId === null || !ids.has(a.parentId);
@@ -76,19 +79,28 @@ export function orderAgents(agents: PublicAgent[]): PublicAgent[] {
     (a.desk ?? Number.MAX_SAFE_INTEGER) - (b.desk ?? Number.MAX_SAFE_INTEGER) ||
     a.since.localeCompare(b.since) ||
     a.id.localeCompare(b.id);
-  const out: PublicAgent[] = [];
-  for (const parent of agents.filter(isTop).sort(byDesk)) {
-    out.push(parent);
-    out.push(...agents.filter((a) => a.parentId === parent.id && !isTop(a)).sort(byDesk));
-  }
-  return out;
+  const groups = agents.filter(isTop).map((parent) => ({
+    members: [parent, ...agents.filter((a) => a.parentId === parent.id && !isTop(a)).sort(byDesk)],
+  }));
+  const waitingSince = (members: PublicAgent[]) =>
+    members.filter((m) => m.status === "waiting").map((m) => m.since);
+  const rank = (members: PublicAgent[]) =>
+    waitingSince(members).length > 0 ? 0 : members.some((m) => m.status === "error") ? 1 : 2;
+  const earliest = (members: PublicAgent[]) => waitingSince(members).sort()[0] ?? "";
+  groups.sort(
+    (a, b) =>
+      rank(a.members) - rank(b.members) ||
+      (rank(a.members) === 0 ? earliest(a.members).localeCompare(earliest(b.members)) : 0) ||
+      byDesk(a.members[0] as PublicAgent, b.members[0] as PublicAgent),
+  );
+  return groups.flatMap((g) => g.members);
 }
 
 const timeFmt = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
 
-function row(a: PublicAgent, selected: boolean): HTMLButtonElement {
+function row(a: PublicAgent, selected: boolean, now: number): HTMLButtonElement {
   const status = safeStatus(a.status);
-  const button = el("button", "row");
+  const button = el("button", status === "waiting" ? "row row-waiting" : "row");
   button.type = "button";
   button.dataset.id = a.id;
   button.setAttribute("aria-current", String(selected));
@@ -98,14 +110,16 @@ function row(a: PublicAgent, selected: boolean): HTMLButtonElement {
   const meta = [a.project, a.parentId !== null ? "asisten" : undefined].filter(Boolean).join(" · ");
   const small = el("small", undefined, meta ? `${meta} · ` : "");
   const since = new Date(a.since);
-  if (!Number.isNaN(since.getTime())) {
+  // The waiting badge already shows how long, and the extra text overflows a phone-width row.
+  if (status !== "waiting" && !Number.isNaN(since.getTime())) {
     const time = el("time", undefined, `sejak ${timeFmt.format(since)}`);
     time.dateTime = since.toISOString();
     small.append(time);
   }
   who.append(small);
   button.append(who);
-  button.append(el("i", `st st-${status}`, STATUS_LABEL[status]));
+  const label = status === "waiting" ? waitingLabel(a.since, now) : STATUS_LABEL[status];
+  button.append(el("i", `st st-${status}`, label));
   return button;
 }
 
@@ -236,7 +250,7 @@ export function renderPanel(root: HTMLElement, view: PanelView): void {
     roster.append(el("p", "empty", EMPTY_TEXT));
   } else {
     const list = el("div", "rows");
-    for (const a of ordered) list.append(row(a, a.id === view.selected));
+    for (const a of ordered) list.append(row(a, a.id === view.selected, view.now));
     roster.append(list);
   }
 

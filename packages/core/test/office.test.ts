@@ -7,6 +7,7 @@ import {
   emptyOffice,
   MAX_AGENTS,
   RECENT_LIMIT,
+  RECENT_MAX_BYTES,
   removeAgentTree,
 } from "../src/office";
 
@@ -522,5 +523,78 @@ describe("removeAgentTree", () => {
     expect(Object.keys(r.agents)).toEqual(["q"]);
     expect(Object.values(r.agents).some((a) => a.desk === 0)).toBe(false);
     expect(removeAgentTree(s.agents, "nope")).toEqual({ agents: s.agents, removed: [] });
+  });
+
+  it("renaming an agent gives it a fresh ordinal for the new name", () => {
+    let s = run([
+      [ev({ agentId: "a", kind: "session.start", label: { name: "Hermes" } }), 1],
+      [start("b"), 2],
+    ]);
+    s = applyEvent(s, ev({ agentId: "b", label: { name: "Hermes" } }), 3).state;
+    expect(s.agents.b?.ordinal).toBe(2);
+    expect(s.agents.a?.ordinal).toBe(1);
+  });
+
+  it("changing only project keeps the ordinal", () => {
+    let s = run([
+      [start("a"), 1],
+      [start("b"), 2],
+    ]);
+    s = applyEvent(s, ev({ agentId: "b", label: { name: "Claude", project: "x" } }), 3).state;
+    expect(s.agents.b?.ordinal).toBe(2);
+  });
+
+  it("recent is capped to RECENT_MAX_BYTES, dropping oldest", () => {
+    let s = emptyOffice();
+    for (let i = 0; i < 50; i++) {
+      s = applyEvent(
+        s,
+        ev({ agentId: "a", ts: `t${i}`, detail: { x: "y".repeat(1900) } }),
+        i,
+      ).state;
+    }
+    expect(JSON.stringify(s.recent).length).toBeLessThanOrEqual(RECENT_MAX_BYTES);
+    expect(s.recent.length).toBeLessThan(50);
+    expect(s.recent.at(-1)?.ts).toBe("t49");
+  });
+
+  it("a single maximal event always fits in recent", () => {
+    const big = ev({
+      agentId: "a".repeat(128),
+      label: { name: "n".repeat(64), project: "p".repeat(64) },
+      detail: { x: "y".repeat(1900) },
+    });
+    const s = applyEvent(emptyOffice(), big, 1).state;
+    expect(s.recent).toHaveLength(1);
+    expect(JSON.stringify(s.recent).length).toBeLessThanOrEqual(RECENT_MAX_BYTES);
+  });
+
+  it("renaming a child through subagent.start gives it a fresh ordinal", () => {
+    let s = run([
+      [ev({ agentId: "p", kind: "session.start", label: { name: "Hermes" } }), 1],
+      [ev({ agentId: "c", parentId: "p", kind: "subagent.start", label: { name: "Claude" } }), 2],
+    ]);
+    s = applyEvent(
+      s,
+      ev({ agentId: "c", parentId: "p", kind: "subagent.start", label: { name: "Hermes" } }),
+      3,
+    ).state;
+    expect(s.agents.c?.ordinal).toBe(2);
+    expect(s.agents.p?.ordinal).toBe(1);
+  });
+
+  it("recent is measured in UTF-8 bytes, not UTF-16 chars", () => {
+    let s = emptyOffice();
+    for (let i = 0; i < 50; i++) {
+      s = applyEvent(
+        s,
+        ev({ agentId: "a", ts: `t${i}`, detail: { x: "漢".repeat(600) } }),
+        i,
+      ).state;
+    }
+    expect(new TextEncoder().encode(JSON.stringify(s.recent)).length).toBeLessThanOrEqual(
+      RECENT_MAX_BYTES,
+    );
+    expect(s.recent.at(-1)?.ts).toBe("t49");
   });
 });

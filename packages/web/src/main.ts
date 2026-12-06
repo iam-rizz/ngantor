@@ -6,11 +6,15 @@ import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
 import { runLogout } from "./session";
+import { setSelectColor, setShirtPalette } from "./sprites";
 import { Store } from "./store";
+import { applyTheme, DEFAULT_THEME, loadTheme } from "./theme";
+import { headerText, titleText, waitingCount } from "./waiting";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
 const MAP_FAILED_TEXT = "Peta kantor gagal dimuat.";
 const MAP_URL = "/map/office.json";
+const WAITING_REFRESH_MS = 30_000;
 
 function byId<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -31,6 +35,7 @@ const store = new Store();
 let selected: string | null = null;
 let officeMap: OfficeMap | null = null;
 let office: Office | null = null;
+let officeName = DEFAULT_THEME.name;
 
 // The map error is permanent for this page load, so it sits in the page flow instead of the
 // floating banner, which is kept for the passing reconnect notice.
@@ -49,6 +54,9 @@ const fitStage = () => {
 };
 new ResizeObserver(fitStage).observe(stage);
 
+// The waiting duration is shown in minutes, so a quiet office still re-renders while anyone waits.
+let waitingTimer: ReturnType<typeof setInterval> | undefined;
+
 const render = () => {
   if (selected !== null && !store.agents.has(selected)) selected = null;
   renderPanel(panel, {
@@ -56,9 +64,18 @@ const render = () => {
     selected,
     mode: store.mode,
     feed: store.feed,
+    now: Date.now(),
   });
   renderAuthControl(auth, { mode: store.mode, user: store.user });
-  count.textContent = `${store.agents.size} agent di kantor`;
+  const waiting = waitingCount(store.agents.values());
+  count.textContent = headerText(store.agents.size, waiting);
+  document.title = titleText(officeName, waiting);
+  if (waiting > 0 && waitingTimer === undefined) {
+    waitingTimer = setInterval(render, WAITING_REFRESH_MS);
+  } else if (waiting === 0 && waitingTimer !== undefined) {
+    clearInterval(waitingTimer);
+    waitingTimer = undefined;
+  }
 };
 
 const select = (id: string | null) => {
@@ -67,9 +84,20 @@ const select = (id: string | null) => {
   render();
 };
 
-// The panel and the live connection do not wait for the map, and keep working if it fails.
-fetchOfficeMap((url) => fetch(url), MAP_URL)
-  .then(({ map, json }) => {
+// The panel and the live connection do not wait for the map or the theme, and keep working if
+// either fails. Textures are baked when the scene starts, so the palette must be set before then.
+// A failure while applying the theme is logged here and never reaches the map error handler.
+const themeReady = loadTheme((url, init) => fetch(url, init))
+  .then((theme) => {
+    officeName = theme.name;
+    setShirtPalette(theme.uniforms);
+    setSelectColor(Number.parseInt(theme.accent.slice(1), 16));
+    applyTheme(document, theme);
+    render();
+  })
+  .catch((err) => console.error("theme could not be applied", err));
+Promise.all([fetchOfficeMap((url) => fetch(url), MAP_URL), themeReady])
+  .then(([{ map, json }]) => {
     officeMap = map;
     fitStage();
     office = startOffice({

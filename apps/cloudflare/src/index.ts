@@ -1,7 +1,9 @@
 import {
   clearSessionCookie,
+  HERMES_MIN_SECRET_CHARS,
   MAX_CREDENTIAL_CHARS,
   MIN_SESSION_SECRET_CHARS,
+  mapHermes,
   PBKDF2_MAX_ITERATIONS,
   parseEvent,
   parseHashList,
@@ -11,6 +13,7 @@ import {
   signSession,
   timingSafeEqual,
   verifyBearer,
+  verifyHermesSignature,
   verifyPassword,
   verifySession,
 } from "@ngantor/core";
@@ -20,12 +23,16 @@ import { Office } from "./office-do";
 export { Office };
 
 const MAX_BODY_BYTES = 8192;
+// Hermes sends each hook's full kwargs, so pre_llm_call carries the whole conversation.
+const HERMES_MAX_BODY_BYTES = 1_048_576;
 const MAX_LOGIN_BODY_BYTES = 1024;
 const UNKNOWN_IP = "unknown";
 const OFFICE_NAME = "default";
 const CHANNEL_HEADER_PREFIX = "x-ngantor-";
 const CHANNEL_HEADER = "x-ngantor-channel";
 const SESSION_EXP_HEADER = "x-ngantor-session-exp";
+const HERMES_SIGNATURE_HEADER = "x-hermes-signature-256";
+const HERMES_SOURCE_ID = "hermes";
 const PUBLIC_CHANNEL = "public";
 const DETAIL_CHANNEL = "detail";
 
@@ -42,7 +49,8 @@ type ErrorCode =
   | "bad_credentials"
   | "locked"
   | "login_disabled"
-  | "https_required";
+  | "https_required"
+  | "hermes_disabled";
 
 const fail = (code: ErrorCode, status: 400 | 401 | 403 | 413 | 415 | 429 | 503) =>
   Response.json({ error: code }, { status });
@@ -80,10 +88,10 @@ const originOk = (req: Request): boolean => {
 };
 
 // Content-Length can lie or be absent (chunked), so the stream is read with a hard cap too.
-async function readCapped(req: Request, max = MAX_BODY_BYTES): Promise<string | null> {
+async function readCappedBytes(req: Request, max = MAX_BODY_BYTES): Promise<Uint8Array | null> {
   const declared = Number(req.headers.get("content-length"));
   if (declared > max) return null;
-  if (!req.body) return "";
+  if (!req.body) return new Uint8Array(0);
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -103,7 +111,12 @@ async function readCapped(req: Request, max = MAX_BODY_BYTES): Promise<string | 
     buf.set(c, offset);
     offset += c.byteLength;
   }
-  return new TextDecoder().decode(buf);
+  return buf;
+}
+
+async function readCapped(req: Request, max = MAX_BODY_BYTES): Promise<string | null> {
+  const bytes = await readCappedBytes(req, max);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 const app = new Hono<{ Bindings: Env }>();
@@ -142,6 +155,32 @@ for (const route of ["claude-code", "generic"] as const) {
     return c.json({ ok: true }, 202);
   });
 }
+
+app.post("/ingest/hermes", async (c) => {
+  const secret = c.env.NGANTOR_HERMES_SECRET;
+  if (!secret || secret.length < HERMES_MIN_SECRET_CHARS) return fail("hermes_disabled", 503);
+  const bytes = await readCappedBytes(c.req.raw, HERMES_MAX_BODY_BYTES);
+  if (bytes === null) return fail("too_large", 413);
+  const signature = c.req.header(HERMES_SIGNATURE_HEADER) ?? null;
+  if (!(await verifyHermesSignature(bytes, signature, secret))) return fail("unauthorized", 401);
+
+  // The signature covers bytes, so a non-UTF-8 body is signed but still unparseable.
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
+  } catch {
+    return fail("invalid", 400);
+  }
+  const mapped = await mapHermes(body);
+  if (mapped.kind === "invalid") return fail("invalid", 400);
+  if (mapped.kind === "ignored") return c.json({ ignored: true }, 202);
+
+  const parsed = parseEvent(mapped.event, new Date());
+  if (!parsed.ok) return fail(parsed.error, 400);
+  const result = await officeStub(c.env).ingest(parsed.event, HERMES_SOURCE_ID);
+  if (result === "rate_limited") return fail("rate_limited", 429);
+  return c.json({ ok: true }, 202);
+});
 
 const officeStub = (env: Env) => env.OFFICE.get(env.OFFICE.idFromName(OFFICE_NAME));
 

@@ -97,6 +97,7 @@ The hash uses 20000 iterations, chosen to stay inside the Workers free tier CPU 
 | `NGANTOR_PUBLIC_LABELS` | var (`wrangler.jsonc`) | `project` shows the project name, `generic` hides it | `project` |
 | `NGANTOR_TOKEN_HASHES` | secret | comma-separated SHA-256 hex | none |
 | `NGANTOR_ADMIN_USER`, `NGANTOR_ADMIN_PASSWORD_HASH`, `NGANTOR_SESSION_SECRET` | secrets | see section 5 | none |
+| `NGANTOR_HERMES_SECRET` | secret | at least 32 characters, see section 8 | none |
 
 On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`) controls how much `detail` the hook sends. `none` sends no detail. The public view never shows detail regardless of this setting; only signed-in viewers see it.
 
@@ -116,6 +117,24 @@ node adapters/claude-code/dist/cli.mjs uninstall
 ```
 
 This removes the Ngantor entries from your Claude Code settings. `~/.ngantor/hook.log` and `~/.ngantor/warned.json` are kept so you can read them.
+
+## 8. Hermes webhook (optional)
+
+Hermes sends events with its outbound webhooks to `/ingest/hermes`. It cannot send an `Authorization` header, so the hub authenticates the request with an HMAC-SHA256 signature in `X-Hermes-Signature-256`, computed over the raw body with a shared secret.
+
+```sh
+openssl rand -hex 32
+npx wrangler secret put NGANTOR_HERMES_SECRET -c apps/cloudflare/wrangler.jsonc
+```
+
+Paste the generated value when asked, and give the same value to Hermes as an environment variable (see [adapters/hermes/README.md](../adapters/hermes/README.md)). The secret must be at least 32 characters.
+
+- Without the secret (or with a shorter one) the route answers `503 hermes_disabled`.
+- A missing or wrong signature answers `401`, and events with a timestamp more than 5 minutes off are rejected.
+- Events Ngantor does not map answer `202` with `{"ignored":true}`, so Hermes does not log a failure.
+- The public view never receives `detail` from Hermes events either.
+- The Hermes route accepts bodies up to 1 MiB (the other ingest routes take 8 KB), because `pre_llm_call` carries the whole conversation. The hub reads the few fields it needs and discards the rest.
+- The agent id is `hermes:` plus 12 hex characters of the SHA-256 of the profile, so the profile name never appears in the public id.
 
 ## Local development
 

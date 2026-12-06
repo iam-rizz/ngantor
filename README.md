@@ -4,9 +4,9 @@
 
 ![Ngantor office with agents at their desks](docs/screenshot.png)
 
-Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
+Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home (one still waiting for you stays up to 24 hours).
 
-It is open source (MIT) and self-hostable. Version 0.1c ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding. New in 0.1c: stronger secret masking for multi-line values, a WebSocket heartbeat, login refused over plain http, visible logout errors and stacked name tags.
+It is open source (MIT) and self-hostable. Version 0.2 ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and adapters for Claude Code and Hermes. Claude Code and Hermes are only text labels in the UI, there is no vendor branding. New in 0.2: Hermes agents through a signed webhook, a "waiting for you" list with a counter in the header and tab title, a `theme.json` for office name, accent and uniforms, and fixes for duplicate name numbers and an unbounded `recent` buffer.
 
 ## Privacy model
 
@@ -57,6 +57,8 @@ These steps use the repository checkout. Package names below are what the packag
 
    Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); a TLS-terminating proxy in front of the hub must forward the original https scheme.
 
+5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. Set `NGANTOR_HERMES_SECRET` on the hub and follow [adapters/hermes/README.md](adapters/hermes/README.md).
+
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
 ## Configuration
@@ -91,6 +93,45 @@ Do **not** run `npm run export-map` after editing in Tiled. That script regenera
 npm run export-map -w packages/web   # overwrites office.json and tileset.png with the default office
 ```
 
+## Customizing
+
+### theme.json
+
+Edit `packages/web/public/theme.json` to rename the office and recolor it. The page reads it on load, so there is no build step for the file itself.
+
+```json
+{
+  "v": 1,
+  "name": "Ngantor",
+  "accent": "#e4572e",
+  "uniforms": [
+    "#e07a4f",
+    "#c95b8a",
+    "#5b8bd6",
+    "#7a9e3f",
+    "#d4a72c",
+    "#8e6cc4",
+    "#3fa7a0",
+    "#b5543c"
+  ]
+}
+```
+
+- `v`: must be `1`. Any other value makes the page use all the defaults.
+- `name`: the office name, 1 to 40 characters. It shows in the header and the tab title. It is always rendered as plain text.
+- `accent`: a `#rrggbb` colour for the brand dot, buttons and focus rings. Keep it readable on both the light and dark backgrounds (contrast of at least 3:1); a weaker colour still applies, but the browser console warns.
+- `uniforms`: 1 to 8 `#rrggbb` colours for the shirts of the desk workers. Extra colours beyond 8 are ignored, and fewer than 8 repeat around the desks.
+
+Each field is checked on its own. A bad field falls back to its default and logs a warning in the browser console, and the other fields still apply. The colours for waiting and for errors are fixed and cannot be themed.
+
+### Office map
+
+To replace the layout, edit `packages/web/public/map/office.json` and `packages/web/public/map/tileset.png` as described in "Editing the office map" above, and keep its object layers (`spots` with the desk, door, shelf, meeting, sofa and coffee points).
+
+### Redeploying
+
+After changing `theme.json` or the map, redeploy the web client the same way you deployed it (on Cloudflare, rebuild the web client and run your usual `wrangler deploy`; on a VPS, rebuild and restart). Open the page again with a hard refresh if your browser still shows the old look.
+
 ## Made with Ngantor
 
 The side panel carries a small "Made with Ngantor" badge that links back to this repository. If you self-host, please leave it in.
@@ -107,8 +148,8 @@ npm run e2e                                     # builds, starts wrangler dev, r
 ## Roadmap
 
 - **0.1a**: public office, Cloudflare hub, Claude Code adapter.
-- **0.1b** (this release): single-account login, detail panel for logged-in viewers, Tiled map.
-- **0.2**: Hermes adapter.
+- **0.1b**: single-account login, detail panel for logged-in viewers, Tiled map.
+- **0.2** (this release): Hermes webhook, "waiting for you" view, `theme.json`.
 - **0.3**: Bun and Docker hub for VPS hosting.
 
 ## License

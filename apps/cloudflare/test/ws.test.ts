@@ -279,6 +279,35 @@ describe("detail websocket", () => {
   });
 });
 
+describe("activity feed duplicates", () => {
+  const countFor = (frames: string[], agentId: string) =>
+    frames.filter((f) => {
+      const m = JSON.parse(f) as ServerMessage;
+      return m.type === "activity" && m.item.agentId === agentId;
+    }).length;
+
+  it("one event shows once live and once in each fresh snapshot", async () => {
+    const det = await connect({ Cookie: await sessionCookie() });
+    await det.next();
+    // The second event changes nothing, so recent is updated in memory only.
+    await ingest(event({ agentId: "dup1" }));
+    await ingest(event({ agentId: "dup1", kind: "activity", activity: "coding" }));
+    await ingest(event({ agentId: "dup1", kind: "activity", activity: "coding" }));
+    let seen = 0;
+    while (seen < 3) if ((await det.next()).type === "activity") seen++;
+    expect(countFor(det.frames, "dup1")).toBe(3);
+    det.ws.close();
+
+    for (let i = 0; i < 2; i++) {
+      const again = await connect({ Cookie: await sessionCookie() });
+      const snap = await again.next();
+      if (snap.type !== "snapshot" || snap.mode !== "detail") throw new Error("not detail");
+      expect(snap.activity.filter((a) => a.agentId === "dup1")).toHaveLength(3);
+      again.ws.close();
+    }
+  });
+});
+
 describe("heartbeat", () => {
   it("answers ping with pong", async () => {
     const sockets: Record<string, string>[] = [{}, { Cookie: await sessionCookie() }];

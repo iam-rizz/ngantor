@@ -1,4 +1,5 @@
 import type { NgantorEvent, Source } from "./event";
+import { HERMES_NAME } from "./hermes";
 
 export type Status =
   | "arrived"
@@ -39,6 +40,7 @@ export type Change = { type: "upsert"; id: string } | { type: "leave"; id: strin
 export const MAX_AGENTS = 8;
 export const DESK_COUNT = 8;
 export const RECENT_LIMIT = 50;
+export const RECENT_MAX_BYTES = 32_768;
 
 export const emptyOffice = (): OfficeState => ({ agents: {}, ordinals: {}, recent: [] });
 
@@ -140,22 +142,32 @@ const makeRoom = (d: Draft, slots: number, keepId: string | null, now: number): 
   return true;
 };
 
+// The name generic mode publishes and numbers by. A Hermes label carries the profile, which must stay private.
+export const baseName = (a: { source: Source; label: { name: string } }): string =>
+  a.source === "hermes" ? HERMES_NAME : a.label.name;
+
 // Numbering restarts once the last agent with a name has left; it stays stable while any remains.
 export const pruneOrdinals = (
   agents: Record<string, AgentState>,
   ordinals: Record<string, number>,
 ): Record<string, number> => {
-  const live = new Set(Object.values(agents).map((a) => a.label.name));
+  const live = new Set(Object.values(agents).map(baseName));
   return Object.fromEntries(Object.entries(ordinals).filter(([name]) => live.has(name)));
 };
 
 const nextOrdinal = (d: Draft, name: string): number => {
   // An eviction earlier in the same event may have removed the last agent with this name.
-  const live = Object.values(d.agents).some((a) => a.label.name === name);
+  const live = Object.values(d.agents).some((a) => baseName(a) === name);
   const ordinal = (live ? (d.ordinals[name] ?? 0) : 0) + 1;
   d.ordinals = { ...d.ordinals, [name]: ordinal };
   return ordinal;
 };
+
+// A new name is a new identity for numbering; a project-only change keeps the ordinal.
+const relabel = (d: Draft, updated: AgentState, previous: AgentState): AgentState =>
+  baseName(updated) === baseName(previous)
+    ? updated
+    : { ...updated, ordinal: nextOrdinal(d, baseName(updated)) };
 
 // Adds a top-level agent; the caller must have made room first.
 const admit = (
@@ -168,7 +180,7 @@ const admit = (
     ...d.agents,
     [base.id]: {
       ...base,
-      ordinal: nextOrdinal(d, base.label.name),
+      ordinal: nextOrdinal(d, baseName(base)),
       status,
       spot: spotFor(status),
       desk: freeDesk(d.agents),
@@ -210,6 +222,20 @@ export const returnFromMeeting = (
   return setStatus(parent, "active", now, null);
 };
 
+// Drops the oldest events until the serialized array fits. The newest event always stays.
+const capRecent = (events: NgantorEvent[]): NgantorEvent[] => {
+  const encoder = new TextEncoder();
+  const sizes = events.map((e) => encoder.encode(JSON.stringify(e)).length);
+  // "[" + "]" plus one comma between each pair of items.
+  let total = 2 + Math.max(0, sizes.length - 1) + sizes.reduce((a, b) => a + b, 0);
+  let drop = 0;
+  while (total > RECENT_MAX_BYTES && events.length - drop > 1) {
+    total -= (sizes[drop] ?? 0) + 1;
+    drop++;
+  }
+  return drop === 0 ? events : events.slice(drop);
+};
+
 export function applyEvent(
   state: OfficeState,
   ev: NgantorEvent,
@@ -249,12 +275,12 @@ export function applyEvent(
     d.changes.push({ type: "upsert", id: parentId });
     const existing = d.agents[id];
     if (existing) {
-      d.agents[id] = setStatus(existing, "meeting", now, ev);
+      d.agents[id] = relabel(d, setStatus(existing, "meeting", now, ev), existing);
     } else {
       const status = statusFromEvent(ev);
       d.agents[id] = {
         ...baseFor(id, parentId, ev.label),
-        ordinal: nextOrdinal(d, ev.label.name),
+        ordinal: nextOrdinal(d, baseName(ev)),
         status,
         spot: "meeting",
         desk: null,
@@ -305,7 +331,7 @@ export function applyEvent(
       const status = statusFromEvent(ev);
       const existing = d.agents[id];
       if (existing) {
-        d.agents[id] = setStatus(existing, status, now, ev);
+        d.agents[id] = relabel(d, setStatus(existing, status, now, ev), existing);
       } else if (ev.parentId !== null) {
         if (!admitChild()) return ignore;
         break;
@@ -319,6 +345,6 @@ export function applyEvent(
   }
 
   const ordinals = pruneOrdinals(d.agents, d.ordinals);
-  const recent = [...state.recent, ev].slice(-RECENT_LIMIT);
+  const recent = capRecent([...state.recent, ev].slice(-RECENT_LIMIT));
   return { state: { agents: d.agents, ordinals, recent }, changes: d.changes };
 }

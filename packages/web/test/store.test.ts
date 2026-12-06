@@ -269,4 +269,22 @@ describe("Store", () => {
     s.apply({ v: 1, type: "snapshot", mode: "public", agents: [] });
     expect(s.agents.size).toBe(0);
   });
+
+  it("an event already in the snapshot feed is not duplicated by later upserts", () => {
+    const s = new Store();
+    s.apply(detailSnap([act(1)]));
+    s.apply({ v: 1, type: "upsert", agent: { ...dAgent("a"), status: "coding" } });
+    s.apply({ v: 1, type: "upsert", agent: { ...dAgent("a"), status: "waiting" } });
+    expect(s.feed.map((f) => f.text)).toEqual(["Edit f1.ts"]);
+    s.apply(detailSnap([act(1)]));
+    expect(s.feed).toHaveLength(1);
+  });
+
+  it("an activity frame followed by a snapshot holding the same item leaves it once", () => {
+    const s = new Store();
+    s.apply(detailSnap([]));
+    s.apply({ v: 1, type: "activity", item: act(1) });
+    s.apply(detailSnap([act(1)]));
+    expect(s.feed.map((f) => f.text)).toEqual(["Edit f1.ts"]);
+  });
 });

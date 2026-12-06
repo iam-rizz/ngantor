@@ -1,5 +1,6 @@
 import type { Activity, Kind, NgantorEvent, Source } from "./event";
 import type { AgentState, Change, OfficeState, Spot, Status } from "./office";
+import { baseName } from "./office";
 
 export type PublicLabels = "project" | "generic";
 
@@ -68,7 +69,7 @@ export function toPublicAgent(a: AgentState, mode: PublicLabels): PublicAgent {
       ...(a.label.project !== undefined ? { project: a.label.project } : {}),
     };
   }
-  const name = a.parentId !== null ? SUBAGENT_PUBLIC_NAME : `${a.label.name} ${a.ordinal}`;
+  const name = a.parentId !== null ? SUBAGENT_PUBLIC_NAME : `${baseName(a)} ${a.ordinal}`;
   return { ...base, name };
 }
 

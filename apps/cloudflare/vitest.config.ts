@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 
 const TEST_TOKEN = "ngt_live_test-token-primary";
 const TEST_TOKEN_2 = "ngt_live_test-token-secondary";
+const TEST_HERMES_SECRET = "test-hermes-secret-not-real-0123456789abcdef";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -29,6 +30,8 @@ export default defineConfig({
           TEST_TOKEN_2,
           TEST_ADMIN_USER,
           TEST_ADMIN_PASSWORD,
+          TEST_HERMES_SECRET,
+          NGANTOR_HERMES_SECRET: TEST_HERMES_SECRET,
           NGANTOR_ADMIN_USER: TEST_ADMIN_USER,
           NGANTOR_ADMIN_PASSWORD_HASH: testPasswordHash(TEST_ADMIN_PASSWORD),
           NGANTOR_SESSION_SECRET: randomBytes(30).toString("hex"),

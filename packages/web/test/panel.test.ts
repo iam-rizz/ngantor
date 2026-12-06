@@ -36,6 +36,7 @@ const view = (over: Partial<PanelView> = {}): PanelView => ({
   selected: null,
   mode: "public",
   feed: [],
+  now: Date.parse("2026-12-05T01:00:00.000Z"),
   ...over,
 });
 
@@ -77,9 +78,10 @@ describe("renderPanel", () => {
   });
 
   it("waiting agent shows text badge, not color only", () => {
-    renderPanel(root, view({ agents: [agent({ status: "waiting" })], selected: null }));
+    const now = Date.parse("2026-12-05T00:05:10.000Z");
+    renderPanel(root, view({ now, agents: [agent({ status: "waiting" })], selected: null }));
     const badge = rows()[0].querySelector(".st");
-    expect(badge?.textContent).toBe("Menunggu kamu");
+    expect(badge?.textContent).toBe("Menunggu kamu · 5 mnt");
     expect(badge?.classList.contains("st-waiting")).toBe(true);
     expect(rows()[0].querySelector(".dot")).not.toBeNull();
   });
@@ -154,7 +156,7 @@ describe("renderPanel", () => {
       root,
       view({ agents: [agent({ id: "a" }), agent({ id: "b", desk: 1 })], selected: null }),
     );
-    rows()[1].focus();
+    rows()[1]?.focus();
     renderPanel(
       root,
       view({
@@ -162,7 +164,8 @@ describe("renderPanel", () => {
         selected: null,
       }),
     );
-    expect(document.activeElement).toBe(rows()[1]);
+    // The error row now sorts first, so the focus must follow the agent, not the index.
+    expect(document.activeElement).toBe(rows().find((r) => r.dataset.id === "b"));
   });
 
   it("shows the locked card in public mode", () => {
@@ -309,5 +312,76 @@ describe("renderPanel", () => {
     );
     expect(root.querySelector(".feed")?.textContent).toContain("sedang coding");
     expect(root.querySelector(".feed")?.textContent).not.toContain("SECRET-MARKER");
+  });
+});
+
+describe("waiting agents", () => {
+  const ids = () => rows().map((r) => r.dataset.id);
+
+  it("waiting agents come first, oldest wait first, then error, then desk order", () => {
+    renderPanel(
+      root,
+      view({
+        agents: [
+          agent({ id: "d0", desk: 0 }),
+          agent({ id: "err", desk: 1, status: "error" }),
+          agent({ id: "w-new", desk: 2, status: "waiting", since: "2026-12-05T00:10:00.000Z" }),
+          agent({ id: "w-old", desk: 3, status: "waiting", since: "2026-12-05T00:05:00.000Z" }),
+          agent({ id: "d4", desk: 4 }),
+        ],
+      }),
+    );
+    expect(ids()).toEqual(["w-old", "w-new", "err", "d0", "d4"]);
+  });
+
+  it("keeps a waiting subagent under its parent and sorts the group by its most urgent member", () => {
+    renderPanel(
+      root,
+      view({
+        agents: [
+          agent({ id: "p0", desk: 0 }),
+          agent({ id: "p1", desk: 1 }),
+          agent({ id: "s1", parentId: "p1", desk: null, status: "waiting" }),
+          agent({ id: "s0", parentId: "p0", desk: null }),
+        ],
+      }),
+    );
+    expect(ids()).toEqual(["p1", "s1", "p0", "s0"]);
+  });
+
+  it("waiting row shows the duration label", () => {
+    const now = Date.parse("2026-12-05T00:03:30.000Z");
+    renderPanel(
+      root,
+      view({
+        now,
+        agents: [agent({ id: "w", status: "waiting" }), agent({ id: "c", desk: 1 })],
+      }),
+    );
+    const [waiting, coding] = rows();
+    expect(waiting?.classList.contains("row-waiting")).toBe(true);
+    expect(waiting?.textContent).toContain("Menunggu kamu · 3 mnt");
+    expect(coding?.classList.contains("row-waiting")).toBe(false);
+    expect(coding?.textContent).toContain("Sedang coding");
+  });
+
+  it("waiting row drops the since time but keeps project and asisten", () => {
+    renderPanel(
+      root,
+      view({
+        agents: [
+          agent({ id: "p", status: "coding" }),
+          agent({ id: "w", parentId: "p", desk: null, status: "waiting" }),
+        ],
+      }),
+    );
+    const waiting = rows().find((r) => r.dataset.id === "w");
+    expect(waiting?.querySelector("time")).toBeNull();
+    expect(waiting?.querySelector("small")?.textContent).toContain("ngantor · asisten");
+    expect(
+      rows()
+        .find((r) => r.dataset.id === "p")
+        ?.querySelector("time"),
+    ).not.toBeNull();
   });
 });
