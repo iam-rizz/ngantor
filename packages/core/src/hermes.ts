@@ -13,6 +13,19 @@ const FIELD_MAX = 64;
 const SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INPUT_KINDS = ["sudo", "clarify", "approval"];
 const DEFAULT_PROFILE = "default";
+const AGENT_ID_PREFIX = "hermes:";
+// parseEvent counts agentId in UTF-16 units.
+const AGENT_ID_MAX_UNITS = 128;
+
+// Cuts by code point so a surrogate pair is never split, bounded in UTF-16 units.
+function cutUnits(s: string, maxUnits: number): string {
+  let out = "";
+  for (const ch of s) {
+    if (out.length + ch.length > maxUnits) break;
+    out += ch;
+  }
+  return out;
+}
 
 type Payload = Record<string, unknown>;
 
@@ -21,7 +34,8 @@ const isRecord = (x: unknown): x is Payload =>
 const str = (x: unknown): string | undefined =>
   typeof x === "string" && x.length > 0 ? x : undefined;
 const cut = (s: string, max: number) => Array.from(s).slice(0, max).join("");
-const safe = (s: string, max: number) => cut(maskSecrets(cut(s, max * 2)), max);
+// Mask before the final cut so the cut cannot split a secret; the pre-cap only bounds work on huge input.
+const safe = (s: string, max: number) => cut(maskSecrets(cut(s, max * 4)), max);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
 
@@ -55,10 +69,13 @@ export function mapHermes(payload: unknown): HermesResult {
   const ts = str(payload.timestamp);
   if (!hook || !ts) return { kind: "invalid" };
 
-  const profile = cut((str(payload.profile) ?? "").replace(CONTROL_CHARS, ""), FIELD_MAX);
+  const profile = cutUnits(
+    cut((str(payload.profile) ?? "").replace(CONTROL_CHARS, ""), FIELD_MAX),
+    AGENT_ID_MAX_UNITS - AGENT_ID_PREFIX.length,
+  );
   const name = profile.length > 0 ? profile : DEFAULT_PROFILE;
   const cwd = str(payload.cwd);
-  const dir = cwd ? lastSegment(cwd) : undefined;
+  const dir = cwd ? lastSegment(cwd.replace(CONTROL_CHARS, "")) : undefined;
   const label: NgantorEvent["label"] = {
     name: name === DEFAULT_PROFILE ? "Hermes" : `Hermes · ${name}`,
   };
@@ -72,7 +89,7 @@ export function mapHermes(payload: unknown): HermesResult {
     const event: NgantorEvent = {
       v: 1,
       source: "hermes",
-      agentId: `hermes:${name}`,
+      agentId: `${AGENT_ID_PREFIX}${name}`,
       parentId: null,
       kind,
       label,
@@ -118,6 +135,7 @@ export async function verifyHermesSignature(
   header: string | null,
   secret: string,
 ): Promise<boolean> {
+  if (secret.length < HERMES_MIN_SECRET_CHARS) return false;
   if (header === null || !SIGNATURE_RE.test(header)) return false;
   const key = await crypto.subtle.importKey(
     "raw",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseEvent } from "../src/event";
 import { HERMES_MIN_SECRET_CHARS, mapHermes, verifyHermesSignature } from "../src/hermes";
 
 const p = (over: Record<string, unknown> = {}) => ({
@@ -95,6 +96,24 @@ describe("mapHermes fields", () => {
     expect(e.label.name).toBe("Hermes · work");
   });
 
+  it("keeps a 64-emoji profile within parseEvent's agentId limit", () => {
+    const e = ev({ profile: "😀".repeat(64) });
+    expect(e.agentId.length).toBeLessThanOrEqual(128);
+    expect(e.agentId).not.toMatch(/[\ud800-\udbff]$/);
+    const r = parseEvent(e, new Date("2026-12-06T10:00:00Z"));
+    expect(r.ok).toBe(true);
+  });
+
+  it("keeps a ../ profile as a plain id", () => {
+    const e = ev({ profile: "../x" });
+    expect(e.agentId).toBe("hermes:../x");
+    expect(parseEvent(e, new Date("2026-12-06T10:00:00Z")).ok).toBe(true);
+  });
+
+  it("strips control chars from the project", () => {
+    expect(ev({ cwd: "/a/pro\nj\u0000" }).label.project).toBe("proj");
+  });
+
   it("falls back to default for bad profiles", () => {
     for (const profile of [42, undefined, "", "\n"]) {
       expect(ev({ profile }).agentId).toBe("hermes:default");
@@ -132,6 +151,17 @@ describe("mapHermes detail", () => {
   it("omits an unknown inputKind", () => {
     const e = ev({ hook_event_name: "on_human_input_request", extra: { kind: "nope" } });
     expect(e.detail).toEqual({ event: "on_human_input_request" });
+  });
+
+  it("drops an object tool_name and still maps", () => {
+    const e = ev({ hook_event_name: "pre_tool_call", tool_name: { x: 1 } });
+    expect(e.activity).toBe("tool");
+    expect(e.detail).toEqual({ event: "pre_tool_call" });
+  });
+
+  it("bounds a 10 KB tool_name", () => {
+    const e = ev({ hook_event_name: "pre_tool_call", tool_name: "z".repeat(10_000) });
+    expect(String(e.detail?.tool).length).toBeLessThanOrEqual(64);
   });
 
   it("masks and cuts the tool name", () => {
@@ -188,6 +218,12 @@ describe("verifyHermesSignature", () => {
   it("rejects a wrong secret", async () => {
     const h = `sha256=${await sign(body, "t".repeat(32))}`;
     expect(await verifyHermesSignature(body, h, secret)).toBe(false);
+  });
+
+  it("returns false, not throw, for short secrets", async () => {
+    const h = `sha256=${await sign(body)}`;
+    expect(await verifyHermesSignature(body, h, "")).toBe(false);
+    expect(await verifyHermesSignature(body, h, "s".repeat(31))).toBe(false);
   });
 
   it("rejects malformed headers", async () => {
