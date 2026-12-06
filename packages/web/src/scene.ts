@@ -16,6 +16,7 @@ import {
   type Variant,
 } from "./sprites";
 import type { Store, StoreEvent } from "./store";
+import { stackTags, type TagBox } from "./tags";
 
 const WALK_PX_PER_S = 48;
 const STEP_MS = 150;
@@ -58,6 +59,8 @@ interface Actor {
   sprite: Phaser.GameObjects.Image;
   bubble: Phaser.GameObjects.Image;
   tag: HTMLSpanElement;
+  // Tag size, measured once per text; reading offsetWidth every frame would force layout.
+  tagSize: { text: string; w: number; h: number } | null;
   target: Tile;
   tween: Phaser.Tweens.Tween | null;
   // Bumped on every new walk so callbacks of an abandoned walk do nothing.
@@ -219,6 +222,7 @@ class OfficeScene extends Phaser.Scene {
       sprite,
       bubble,
       tag,
+      tagSize: null,
       target: start,
       tween: null,
       walk: 0,
@@ -331,16 +335,28 @@ class OfficeScene extends Phaser.Scene {
   private placeTags(): void {
     const cam = this.cameras.main;
     const view = cam.worldView;
+    const shown: { actor: Actor; box: TagBox }[] = [];
     for (const [id, actor] of this.actors) {
       const sx = (actor.sprite.x + TILE / 2 - view.x) * cam.zoom;
       const sy = (actor.sprite.y + TILE - view.y) * cam.zoom + 2;
       const inside = sx > -40 && sx < cam.width + 40 && sy > -20 && sy < cam.height + 20;
       actor.tag.hidden = !inside;
       actor.tag.classList.toggle("sel", id === this.selected);
-      if (inside) {
-        actor.tag.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translateX(-50%)`;
+      if (!inside) continue;
+      const text = actor.tag.textContent ?? "";
+      if (actor.tagSize?.text !== text) {
+        actor.tagSize = { text, w: actor.tag.offsetWidth, h: actor.tag.offsetHeight };
       }
+      const { w, h } = actor.tagSize;
+      shown.push({
+        actor,
+        box: { x: Math.round(sx), y: Math.round(sy), w, h, pinned: id === this.selected },
+      });
     }
+    const offsets = stackTags(shown.map((s) => s.box));
+    shown.forEach(({ actor, box }, i) => {
+      actor.tag.style.transform = `translate(${box.x}px, ${box.y + (offsets[i] ?? 0)}px) translateX(-50%)`;
+    });
   }
 
   // ---- camera ----
