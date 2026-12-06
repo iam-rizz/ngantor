@@ -6,13 +6,13 @@
 
 Ngantor turns agent activity into a tiny office you can leave open in a browser tab. An agent that edits code sits at a desk with a green screen, one that reads files walks to the bookshelf, one that needs your attention raises a hand. Agents with no events for 5 minutes drift to the sofa, and after 30 minutes they go home.
 
-It is open source (MIT) and self-hostable. Version 0.1b ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding.
+It is open source (MIT) and self-hostable. Version 0.1c ships a Cloudflare hub (Worker plus one Durable Object), a web client built with Phaser that draws the office from a Tiled map, a single-admin login, and an adapter for Claude Code. Claude Code is only a text label in the UI, there is no vendor branding. New in 0.1c: stronger secret masking for multi-line values, a WebSocket heartbeat, login refused over plain http, visible logout errors and stacked name tags.
 
 ## Privacy model
 
 - **The public view shows status only.** Visitors see who is in the office and what kind of activity they are doing (coding, research, waiting...), plus a name and an optional project label.
 - **`detail` never reaches a public client.** Events may carry a `detail` object (tool name, target, exit code). The hub validates and stores it, but filtering happens on the server, in `packages/core`, before anything is sent over the WebSocket. An end-to-end test records every WebSocket frame and fails if a detail marker shows up.
-- **The adapter masks secrets** before it sends anything: known token formats, `NAME=value` and `Name: value` pairs whose name looks secret, `--token`-style flags, `Authorization` headers, and passwords in URLs. Masking is best-effort pattern matching. A value that only appears on the next line, for example in a YAML block, can get through, so use `NGANTOR_DETAIL=none` if your commands carry secrets in unusual shapes. `none` stops the adapter from sending detail at all.
+- **The adapter masks secrets** before it sends anything: known token formats, `NAME=value` and `Name: value` pairs whose name looks secret, `--token`-style flags, `Authorization` headers, and passwords in URLs. Values on the next line, YAML block scalars and indented multi-line values after a secret-looking key are masked too. Masking is still best-effort pattern matching, so use `NGANTOR_DETAIL=none` if your commands carry secrets in unusual shapes. `none` stops the adapter from sending detail at all.
 - **Detail is visible only after you sign in.** The hub has one admin account. Signed-in viewers get a separate WebSocket channel that carries `detail`, shown in a detail card and an activity feed. The public channel never carries it, and never carries the admin user name. Login failures are limited to 5 per IP per 15 minutes.
 
 ## Quick start
@@ -55,7 +55,7 @@ These steps use the repository checkout. Package names below are what the packag
    npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
    ```
 
-   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled.
+   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); a TLS-terminating proxy in front of the hub must forward the original https scheme.
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 

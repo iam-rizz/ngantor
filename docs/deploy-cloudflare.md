@@ -72,6 +72,10 @@ npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
 
 If a secret is missing, malformed, or the session secret is shorter than 32 characters, login is disabled (the login endpoint answers 503) and the public office keeps working.
 
+Login is refused over plain http, except on `localhost`, `127.0.0.1` and `[::1]`: the endpoint answers 403 `https_required`, so the password never travels unencrypted. On Cloudflare the scheme the hub sees is correct automatically, and nothing needs configuring.
+
+Running the hub behind your own reverse proxy (a VPS) is not supported for login yet; it is planned for 0.3. Until then, do not put a proxy in front of the hub that forwards to it on `127.0.0.1` without preserving the `Host` header. The hub would then see every request as loopback, so login over plain http would be accepted and the session cookie would lose `Secure`.
+
 The session is the `ngantor_session` cookie (`HttpOnly`, `SameSite=Lax`, 7 days). After 5 failed logins from one IP within 15 minutes, further attempts get 429 until the window passes.
 
 ### Changing the password
@@ -131,6 +135,8 @@ npm run dev -w apps/cloudflare     # http://localhost:8787
 ```
 
 The web client must be built first, otherwise the assets directory is empty. Point the adapter at `http://localhost:8787` using `NGANTOR_URL` and `NGANTOR_TOKEN`.
+
+Login only works from the same machine (`localhost`). Opening `wrangler dev` over http from another device on your LAN, for example a phone, shows the office, but login is refused with 403 `https_required`. This is intended.
 
 ## End-to-end tests
 

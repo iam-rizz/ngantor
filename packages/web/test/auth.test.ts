@@ -8,6 +8,19 @@ const stub = (res: Response | Error) =>
   }) as unknown as typeof fetch;
 
 describe("login", () => {
+  it("maps 403 https_required, other 403 stays network", async () => {
+    expect(
+      await login("u", "p", stub(new Response('{"error":"https_required"}', { status: 403 }))),
+    ).toEqual({ ok: false, error: "https_required" });
+    expect(
+      await login("u", "p", stub(new Response('{"error":"bad_origin"}', { status: 403 }))),
+    ).toEqual({ ok: false, error: "network" });
+    expect(await login("u", "p", stub(new Response("nope", { status: 403 })))).toEqual({
+      ok: false,
+      error: "network",
+    });
+  });
+
   it("maps 204, 401, 429 with Retry-After, 503 and a network error", async () => {
     expect(await login("u", "p", stub(new Response(null, { status: 204 })))).toEqual({ ok: true });
     expect(await login("u", "p", stub(new Response("{}", { status: 401 })))).toEqual({
@@ -55,8 +68,9 @@ describe("login", () => {
 });
 
 describe("logout", () => {
-  it("logout swallows errors", async () => {
-    await expect(logout(stub(new TypeError("offline")))).resolves.toBeUndefined();
-    await expect(logout(stub(new Response(null, { status: 204 })))).resolves.toBeUndefined();
+  it("logout reports success and failure", async () => {
+    expect(await logout(stub(new Response(null, { status: 204 })))).toBe(true);
+    expect(await logout(stub(new Response("x", { status: 500 })))).toBe(false);
+    expect(await logout(stub(new TypeError("offline")))).toBe(false);
   });
 });

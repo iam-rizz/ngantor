@@ -41,7 +41,8 @@ type ErrorCode =
   | "bad_origin"
   | "bad_credentials"
   | "locked"
-  | "login_disabled";
+  | "login_disabled"
+  | "https_required";
 
 const fail = (code: ErrorCode, status: 400 | 401 | 403 | 413 | 415 | 429 | 503) =>
   Response.json({ error: code }, { status });
@@ -64,6 +65,13 @@ export function loginConfig(env: Env): { user: string; hash: string; secret: str
 }
 
 export const isSecure = (req: Request): boolean => new URL(req.url).protocol === "https:";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// The Worker trusts the platform-provided request URL. In workerd its hostname comes from the Host
+// header, so this is not proof of a local client, but a real browser never sends `Host: localhost` to a
+// public hub. X-Forwarded-* headers are never consulted.
+export const isLoopback = (url: URL): boolean => LOOPBACK_HOSTS.has(url.hostname);
 
 // A browser always sends Origin on cross-site POSTs; its absence means a non-browser client.
 const originOk = (req: Request): boolean => {
@@ -141,6 +149,9 @@ app.post("/auth/login", async (c) => {
   const config = loginConfig(c.env);
   if (!config) return fail("login_disabled", 503);
   const req = c.req.raw;
+  const url = new URL(req.url);
+  // Before checkLogin so plain-http attempts never reserve a lockout slot.
+  if (url.protocol !== "https:" && !isLoopback(url)) return fail("https_required", 403);
   if (!originOk(req)) return fail("bad_origin", 403);
   const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") {

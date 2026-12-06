@@ -27,6 +27,8 @@ const LOGIN_FAILURES_KEY = "login-failures";
 const EVENTS_PER_SECOND = 20;
 const PUBLIC_TAG = "public";
 const DETAIL_TAG = "detail";
+const PING_FRAME = "ping";
+const PONG_FRAME = "pong";
 const WS_CLOSE_GOING_AWAY = 1001;
 const WS_CLOSE_SESSION_EXPIRED = 4001;
 
@@ -45,6 +47,8 @@ export class Office extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    // Answered by the runtime without waking the object, so heartbeats stay free while it hibernates.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING_FRAME, PONG_FRAME));
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<OfficeState>(STATE_KEY)) ?? emptyOffice();
       const stored = await ctx.storage.get<LoginFailures>(LOGIN_FAILURES_KEY);

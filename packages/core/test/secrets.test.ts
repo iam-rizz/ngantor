@@ -157,4 +157,86 @@ describe("maskSecrets", () => {
     maskSecrets(input);
     expect(performance.now() - t0).toBeLessThan(50);
   });
+
+  it("masks a value on the next line", () => {
+    expect(maskSecrets("token:\n  hunter2\nuser: rizz")).toBe("token: ***\nuser: rizz");
+    expect(maskSecrets("password=\nhunter2")).toBe("password=***");
+  });
+
+  it.each(["|", "|-", ">", ">-", "|+", ">+"])("masks a YAML block scalar (%s)", (ind) => {
+    expect(maskSecrets(`api_key: ${ind}\n  abc\n  def\nname: x`)).toBe("api_key: ***\nname: x");
+  });
+
+  it("masks only the indented block, not the next key", () => {
+    expect(maskSecrets("db:\n  password: |\n    s3cret\n  host: h")).toBe(
+      "db:\n  password: ***\n  host: h",
+    );
+  });
+
+  it("a blank line after the name masks the next non-empty line", () => {
+    expect(maskSecrets("token:\n\n  x\nok")).toBe("token: ***\nok");
+  });
+
+  it("compact JSON keeps the rest of the object", () => {
+    expect(maskSecrets('{"token":"abc","x":1}')).toBe('{"token": ***,"x":1}');
+    expect(maskSecrets('{"a":1,"secret":"q\\"w","b":2}')).toBe('{"a":1,"secret": ***,"b":2}');
+  });
+
+  it("stays fast on many empty secret keys", () => {
+    const input = "token:\n".repeat(5000);
+    const t0 = performance.now();
+    maskSecrets(input);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  it("masks every deeper-indented line after an empty key", () => {
+    expect(maskSecrets("api_key:\n  - a\n  - b\nname: x")).toBe("api_key: ***\nname: x");
+    expect(maskSecrets("token:\n    a\n    b")).toBe("token: ***");
+    expect(maskSecrets("secret:\n  user: u\n\n  pass: p\nnext: 1")).toBe("secret: ***\nnext: 1");
+  });
+
+  const PEM = [
+    "-----BEGIN RSA PRIVATE KEY-----",
+    "MIIEpAIBAAKCAQEAbody1+line/abc",
+    "Zm9vYmFyYmF6body2",
+    "QUJDREVGbody3==",
+    "-----END RSA PRIVATE KEY-----",
+  ];
+
+  it("masks an indented PEM body after an empty key", () => {
+    const out = maskSecrets(`Private key:\n${PEM.map((l) => `  ${l}`).join("\n")}\nname: x`);
+    expect(out).toBe("Private key: ***\nname: x");
+  });
+
+  it("masks an unindented PEM body up to a blank line or a new key", () => {
+    expect(maskSecrets(`Private key:\n${PEM.join("\n")}\n\nls -la`)).toBe(
+      "Private key: ***\n\nls -la",
+    );
+    expect(maskSecrets(`Private key:\n${PEM.join("\n")}\nname: x`)).toBe(
+      "Private key: ***\nname: x",
+    );
+    expect(maskSecrets(`Private key:\n${PEM.join("\n")}`)).not.toMatch(/body|END/);
+  });
+
+  it("an unquoted key keeps masking past , } ]", () => {
+    expect(maskSecrets('PASSWORD="abc",xyz')).toBe("PASSWORD=***");
+    expect(maskSecrets('TOKEN="abc"}xyz')).toBe("TOKEN=***");
+    expect(maskSecrets("SECRET='abc']xyz")).toBe("SECRET=***");
+  });
+
+  it("a block indicator with no deeper line masks the next non-empty line", () => {
+    expect(maskSecrets("token: |\nhunter2")).toBe("token: ***");
+    expect(maskSecrets("token: >\n\nhunter2\n")).toBe("token: ***\n");
+  });
+
+  it("reads key indentation from the right line with bare CR endings", () => {
+    expect(maskSecrets("x: 1\r  token:\r    s\r  b: 2")).toBe("x: 1\r  token: ***\r  b: 2");
+  });
+
+  it("stays fast on 200 KB of CR-separated empty keys", () => {
+    const input = "token:\r".repeat(Math.ceil(200_000 / 7));
+    const t0 = performance.now();
+    maskSecrets(input);
+    expect(performance.now() - t0).toBeLessThan(250);
+  });
 });

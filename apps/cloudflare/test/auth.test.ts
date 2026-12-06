@@ -13,7 +13,7 @@ const login = (
   body: unknown,
   ip: string,
   headers: Record<string, string> = {},
-  url = "http://hub.test/auth/login",
+  url = "https://hub.test/auth/login",
 ) =>
   exports.default.fetch(url, {
     method: "POST",
@@ -33,7 +33,57 @@ describe("auth", () => {
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Max-Age=604800");
-    expect(cookie).not.toContain("Secure");
+    expect(cookie).toContain("Secure");
+  });
+
+  it("omits Secure on a loopback http login", async () => {
+    const res = await login(good, "198.51.100.8", {}, "http://localhost/auth/login");
+    expect(res.status).toBe(204);
+    expect(res.headers.get("set-cookie")).not.toContain("Secure");
+  });
+
+  it("refuses login over http on a public host without recording a failure", async () => {
+    const ip = "203.0.113.70";
+    const res = await login(good, ip, {}, "http://hub.example/auth/login");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "https_required" });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    for (let i = 0; i < 10; i++) {
+      expect((await login(bad, ip, {}, "http://hub.example/auth/login")).status).toBe(403);
+    }
+    for (let i = 0; i < 5; i++) expect((await login(bad, ip)).status).toBe(401);
+    expect((await login(good, ip)).status).toBe(429);
+  });
+
+  it("allows loopback hosts over http", async () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      const res = await login(good, "198.51.100.9", {}, `http://${host}/auth/login`);
+      expect(res.status).toBe(204);
+    }
+  });
+
+  it("rejects loopback lookalikes over http and accepts a case-folded localhost", async () => {
+    for (const host of ["localhost.evil.com", "127.0.0.1.nip.io"]) {
+      const res = await login(good, "198.51.100.11", {}, `http://${host}/auth/login`);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "https_required" });
+    }
+    const upper = await login(good, "198.51.100.11", {}, "http://LOCALHOST/auth/login");
+    expect(upper.status).toBe(204);
+  });
+
+  it("does not trust a spoofed Host or X-Forwarded-Proto header", async () => {
+    const res = await login(
+      good,
+      "198.51.100.10",
+      {
+        Host: "localhost",
+        "X-Forwarded-Host": "localhost",
+        "X-Forwarded-Proto": "https",
+      },
+      "http://hub.example/auth/login",
+    );
+    expect(res.status).toBe(403);
   });
 
   it("wrong password or user gives bad_credentials", async () => {
@@ -63,7 +113,7 @@ describe("auth", () => {
 
   it("login is disabled without secrets", async () => {
     const ctx = createExecutionContext();
-    const req = (path: string, init?: RequestInit) => new Request(`http://hub.test${path}`, init);
+    const req = (path: string, init?: RequestInit) => new Request(`https://hub.test${path}`, init);
     const noHash = { ...env, NGANTOR_ADMIN_PASSWORD_HASH: undefined } as unknown as Env;
     const shortSecret = { ...env, NGANTOR_SESSION_SECRET: "too-short" } as unknown as Env;
     const init = {
@@ -106,7 +156,7 @@ describe("auth", () => {
     const cross = await login(good, ip, { Origin: "https://evil.test" });
     expect(cross.status).toBe(403);
     expect(await cross.json()).toEqual({ error: "bad_origin" });
-    expect((await login(good, ip, { Origin: "http://hub.test" })).status).toBe(204);
+    expect((await login(good, ip, { Origin: "https://hub.test" })).status).toBe(204);
 
     const text = await login(JSON.stringify(good), ip, { "content-type": "text/plain" });
     expect(text.status).toBe(415);
@@ -130,10 +180,10 @@ describe("auth", () => {
   });
 
   it("logout clears the cookie", async () => {
-    const res = await exports.default.fetch("http://hub.test/auth/logout", { method: "POST" });
+    const res = await exports.default.fetch("https://hub.test/auth/logout", { method: "POST" });
     expect(res.status).toBe(204);
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
-    const cross = await exports.default.fetch("http://hub.test/auth/logout", {
+    const cross = await exports.default.fetch("https://hub.test/auth/logout", {
       method: "POST",
       headers: { Origin: "https://evil.test" },
     });
@@ -184,7 +234,7 @@ describe("auth", () => {
     ];
     for (const v of variants) {
       const e = { ...env, ...v } as unknown as Env;
-      const res = await worker.fetch(new Request("http://hub.test/auth/login", init), e, ctx);
+      const res = await worker.fetch(new Request("https://hub.test/auth/login", init), e, ctx);
       expect(res.status).toBe(503);
     }
     await waitOnExecutionContext(ctx);
@@ -193,7 +243,7 @@ describe("auth", () => {
   it("cookie attributes", async () => {
     const login204 = await login(good, "198.51.100.7");
     expect(login204.headers.get("set-cookie")).toContain("Path=/");
-    const out = await exports.default.fetch("http://hub.test/auth/logout", { method: "POST" });
+    const out = await exports.default.fetch("https://hub.test/auth/logout", { method: "POST" });
     const c = out.headers.get("set-cookie") ?? "";
     expect(c).toContain("HttpOnly");
     expect(c).toContain("SameSite=Lax");

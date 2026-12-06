@@ -5,6 +5,7 @@ import { openLoginModal, renderAuthControl } from "./login";
 import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
 import { type Office, stageHeight, startOffice } from "./scene";
+import { runLogout } from "./session";
 import { Store } from "./store";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
@@ -21,6 +22,7 @@ const stage = byId("stage");
 const panel = byId("panel");
 const banner = byId("banner");
 const mapError = byId("map-error");
+const authError = byId("auth-error");
 const live = byId("live");
 const count = byId("count");
 const auth = byId("auth");
@@ -89,17 +91,37 @@ const switchSession = () => {
   client.reconnect();
 };
 
+const clearAuthError = () => {
+  authError.textContent = "";
+  authError.hidden = true;
+};
+const showAuthError = (text: string) => {
+  authError.textContent = text;
+  authError.hidden = false;
+};
+
 let loggingOut = false;
 const onAction = async (e: Event) => {
   const target = e.target as Element;
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "login") {
-    openLoginModal(document, { login, onSuccess: switchSession });
+    openLoginModal(document, {
+      login,
+      onSuccess: () => {
+        clearAuthError();
+        switchSession();
+      },
+    });
   } else if (action === "logout" && !loggingOut) {
     loggingOut = true;
     try {
-      await logout();
-      switchSession();
+      clearAuthError();
+      await runLogout({
+        logout,
+        onSignedOut: switchSession,
+        showError: showAuthError,
+        clearError: clearAuthError,
+      });
     } finally {
       loggingOut = false;
     }
