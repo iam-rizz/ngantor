@@ -1,19 +1,45 @@
 {
   "name": "@ngantor/claude-code",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Claude Code hook adapter for Ngantor, a pixel-art office where your AI agents go to work.",
+  "license": "MIT",
+  "author": "Rizz",
   "type": "module",
-  "scripts": {
-    "build": "tsup",
-    "test": "npm run build && vitest run"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iam-rizz/ngantor.git",
+    "directory": "adapters/claude-code"
   },
-  "dependencies": {
-    "@ngantor/core": "*"
+  "homepage": "https://github.com/iam-rizz/ngantor#readme",
+  "bugs": {
+    "url": "https://github.com/iam-rizz/ngantor/issues"
   },
-  "devDependencies": {
-    "tsup": "^8.5.0"
-  },
+  "keywords": [
+    "ngantor",
+    "claude-code",
+    "hooks",
+    "agents",
+    "pixel-art"
+  ],
   "bin": {
     "ngantor-claude-code": "dist/cli.mjs"
+  },
+  "files": [
+    "dist/cli.mjs",
+    "dist/hook.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "npm run build && vitest run",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@ngantor/core": "*",
+    "tsup": "^8.5.0"
   }
 }
