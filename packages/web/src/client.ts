@@ -21,6 +21,10 @@ const BASE_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30_000;
 const JITTER = 0.2;
 const SESSION_EXPIRED_LOOP_MS = 5000;
+export const HEARTBEAT_INTERVAL_MS = 25_000;
+export const HEARTBEAT_TIMEOUT_MS = 10_000;
+const PING_FRAME = "ping";
+const PONG_FRAME = "pong";
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
@@ -50,6 +54,43 @@ export function connect(opts: ConnectOptions): Connection {
   let delay = BASE_DELAY_MS;
   let closed = false;
 
+  let pingTimer: ReturnType<typeof setTimeout> | null = null;
+  let pongTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPong = () => {
+    if (pongTimer !== null) clearT(pongTimer);
+    pongTimer = null;
+  };
+
+  const stopHeartbeat = () => {
+    if (pingTimer !== null) clearT(pingTimer);
+    pingTimer = null;
+    clearPong();
+  };
+
+  // A half-open socket never fires close, so silence after a ping is treated as a dead connection.
+  const startHeartbeat = (ws: WebSocket) => {
+    stopHeartbeat();
+    const ping = () => {
+      if (ws !== socket) return;
+      try {
+        ws.send(PING_FRAME);
+      } catch {
+        // A failed send means the socket is unusable; the pong timeout below reconnects.
+      }
+      clearPong();
+      pongTimer = setT(() => {
+        if (ws !== socket) return;
+        stopHeartbeat();
+        socket = null;
+        ws.close();
+        scheduleReconnect();
+      }, HEARTBEAT_TIMEOUT_MS);
+      pingTimer = setT(ping, HEARTBEAT_INTERVAL_MS);
+    };
+    pingTimer = setT(ping, HEARTBEAT_INTERVAL_MS);
+  };
+
   const cancelTimer = () => {
     if (timer !== null) clearT(timer);
     timer = null;
@@ -66,6 +107,7 @@ export function connect(opts: ConnectOptions): Connection {
 
   function open() {
     cancelTimer();
+    stopHeartbeat();
     opts.onStatus("connecting");
     let ws: WebSocket;
     try {
@@ -81,17 +123,22 @@ export function connect(opts: ConnectOptions): Connection {
       if (ws !== socket) return;
       delay = BASE_DELAY_MS;
       opts.onStatus("open");
+      startHeartbeat(ws);
     });
     ws.addEventListener("message", (e) => {
       if (ws !== socket) return;
+      clearPong();
+      const data = String((e as MessageEvent).data);
+      if (data === PONG_FRAME) return;
       try {
-        opts.store.apply(JSON.parse(String((e as MessageEvent).data)) as ServerMessage);
+        opts.store.apply(JSON.parse(data) as ServerMessage);
       } catch {
         // Malformed frame from the wire: drop it and keep the socket.
       }
     });
     ws.addEventListener("close", (e) => {
       if (ws !== socket || closed) return;
+      stopHeartbeat();
       if ((e as CloseEvent).code === CLOSE_SESSION_EXPIRED) {
         opts.onSessionExpired?.();
         const t = now();
@@ -122,6 +169,7 @@ export function connect(opts: ConnectOptions): Connection {
     reconnect() {
       if (closed) return;
       cancelTimer();
+      stopHeartbeat();
       const old = socket;
       socket = null;
       old?.close();
@@ -131,6 +179,7 @@ export function connect(opts: ConnectOptions): Connection {
     close() {
       closed = true;
       cancelTimer();
+      stopHeartbeat();
       doc.removeEventListener("visibilitychange", onVisible);
       socket?.close();
       socket = null;

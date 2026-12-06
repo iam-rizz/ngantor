@@ -278,3 +278,17 @@ describe("detail websocket", () => {
     det.ws.close();
   });
 });
+
+describe("heartbeat", () => {
+  it("answers ping with pong", async () => {
+    const sockets: Record<string, string>[] = [{}, { Cookie: await sessionCookie() }];
+    for (const headers of sockets) {
+      const c = await connect(headers);
+      await c.next();
+      c.ws.send("ping");
+      while (c.frames.length < 2) await new Promise((r) => setTimeout(r, 10));
+      expect(c.frames[1]).toBe("pong");
+      c.ws.close();
+    }
+  });
+});

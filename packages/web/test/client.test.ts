@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connect, defaultWsUrl } from "../src/client";
+import { connect, defaultWsUrl, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS } from "../src/client";
 import { Store } from "../src/store";
 
 class FakeWS {
@@ -38,7 +38,13 @@ class FakeWS {
     this.readyState = 3;
     this.emit("close", code === undefined ? {} : { code });
   }
+  sent: string[] = [];
+  closeCalls = 0;
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {
+    this.closeCalls++;
     this.readyState = 3;
   }
 }
@@ -72,13 +78,19 @@ function setup(random = () => 0.5, failNext = 0, clock = { t: 0 }) {
     },
   });
   const pending = () => [...timers.values()];
+  const fireMs = (ms: number) => {
+    const hit = [...timers.entries()].find(([, t]) => t.ms === ms);
+    if (!hit) throw new Error(`no timer with ${ms} ms`);
+    timers.delete(hit[0]);
+    hit[1].fn();
+  };
   const fire = () => {
     const [id, t] = [...timers.entries()][0] as [number, { fn: () => void }];
     timers.delete(id);
     t.fn();
   };
   const last = () => FakeWS.instances[FakeWS.instances.length - 1] as FakeWS;
-  return { store, handle, statuses, doc, pending, fire, last, timers, expired, clock };
+  return { store, handle, statuses, doc, pending, fire, fireMs, last, timers, expired, clock };
 }
 
 describe("defaultWsUrl", () => {
@@ -250,5 +262,92 @@ describe("connect", () => {
     t.clock.t = 20000;
     t.last().drop(4001);
     expect(FakeWS.instances).toHaveLength(4);
+  });
+});
+
+describe("heartbeat", () => {
+  it("sends ping every 25 s while open", () => {
+    const t = setup();
+    const ws = t.last();
+    expect(t.pending()).toHaveLength(0);
+    ws.open();
+    expect(ws.sent).toEqual([]);
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    expect(ws.sent).toEqual(["ping"]);
+    ws.emit("message", { data: "pong" });
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    expect(ws.sent).toEqual(["ping", "ping"]);
+  });
+
+  it("reconnects when no frame arrives after a ping", () => {
+    const t = setup();
+    const old = t.last();
+    old.open();
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    t.fireMs(HEARTBEAT_TIMEOUT_MS);
+    expect(old.closeCalls).toBe(1);
+    expect(t.statuses.at(-1)).toBe("reconnecting");
+    expect(t.pending().map((p) => p.ms)).toEqual([1000]);
+    t.fire();
+    expect(FakeWS.instances).toHaveLength(2);
+    old.drop();
+    expect(t.pending()).toHaveLength(0);
+  });
+
+  it("any frame counts as alive", () => {
+    const t = setup();
+    const ws = t.last();
+    ws.open();
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    ws.emit("message", { data: "pong" });
+    expect(t.pending().map((p) => p.ms)).toEqual([HEARTBEAT_INTERVAL_MS]);
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    ws.emit("message", { data: JSON.stringify({ v: 1, type: "leave", id: "zz" }) });
+    expect(t.pending().map((p) => p.ms)).toEqual([HEARTBEAT_INTERVAL_MS]);
+    expect(ws.closeCalls).toBe(0);
+  });
+
+  it("pong is not passed to the store", () => {
+    const t = setup();
+    t.last().open();
+    let applied = 0;
+    t.store.apply = () => {
+      applied++;
+    };
+    t.last().emit("message", { data: "pong" });
+    expect(applied).toBe(0);
+  });
+
+  it("close() stops the heartbeat timers", () => {
+    const t = setup();
+    t.last().open();
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    expect(t.pending()).toHaveLength(2);
+    t.handle.close();
+    expect(t.pending()).toHaveLength(0);
+  });
+
+  it("a dropped socket stops its heartbeat timers", () => {
+    const t = setup();
+    t.last().open();
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    t.last().drop();
+    expect(t.pending().map((p) => p.ms)).toEqual([1000]);
+  });
+
+  it("reconnect() restarts the heartbeat on the new socket only", () => {
+    const t = setup();
+    const old = t.last();
+    old.open();
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    t.handle.reconnect();
+    expect(t.pending()).toHaveLength(0);
+    const fresh = t.last();
+    expect(fresh).not.toBe(old);
+    fresh.open();
+    expect(t.pending().map((p) => p.ms)).toEqual([HEARTBEAT_INTERVAL_MS]);
+    t.fireMs(HEARTBEAT_INTERVAL_MS);
+    expect(fresh.sent).toEqual(["ping"]);
+    expect(old.sent).toEqual(["ping"]);
   });
 });
