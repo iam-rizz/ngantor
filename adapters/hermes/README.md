@@ -8,10 +8,16 @@ Hermes sends signed outbound webhooks to your Ngantor hub. Nothing to install: i
    openssl rand -hex 32
    ```
 
-2. Set it on the hub:
+2. Set it on the hub. On Cloudflare:
 
    ```sh
    npx wrangler secret put NGANTOR_HERMES_SECRET -c apps/cloudflare/wrangler.jsonc
+   ```
+
+   On a VPS (Docker), add it to the hub's `.env` and apply it with `docker compose up -d` (see [docs/deploy-vps.md](../../docs/deploy-vps.md)):
+
+   ```sh
+   NGANTOR_HERMES_SECRET=<your-secret>
    ```
 
 3. Export the same value in the environment Hermes runs in:
@@ -30,7 +36,7 @@ Delivery is fire-and-forget with a 5 second timeout, so a slow or unreachable hu
 
 Hermes does not send a machine name, so each machine names itself in the hook URL with `?host=`. The name may use `a-z`, `0-9` and `-`, up to 24 characters; anything else gets `400 invalid_host`. Characters are then named `Hermes · <host>` for the `default` profile and `Hermes · <host>/<profile>` for the others, so the `default` profile on two machines no longer shares one character.
 
-Without `?host=`, the hub tells machines apart by the sender's IP. The IP is turned into a key with HMAC under `NGANTOR_HERMES_SECRET`, so it cannot be recovered without the secret, and only the first 4 characters of that key are shown (`Hermes · ip-3fa2`). The IP itself is never stored. A machine whose IP changes shows up as a new character, and the old one leaves after 30 minutes without events; set `?host=` to avoid that.
+Without `?host=`, the hub tells machines apart by the sender's IP (on a VPS, the real client IP only if the reverse proxy is in `NGANTOR_TRUSTED_PROXIES`; otherwise every machine looks like the proxy). The IP is turned into a key with HMAC under `NGANTOR_HERMES_SECRET`, so it cannot be recovered without the secret, and only the first 4 characters of that key are shown (`Hermes · ip-3fa2`). The IP itself is never stored. A machine whose IP changes shows up as a new character, and the old one leaves after 30 minutes without events; set `?host=` to avoid that.
 
 ## Privacy
 

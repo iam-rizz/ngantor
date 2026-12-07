@@ -1,0 +1,15 @@
+services:
+  ngantor:
+    build:
+      context: .
+      dockerfile: apps/node/Dockerfile
+    env_file: .env
+    volumes:
+      - ngantor-data:/data
+    # Local only: put a TLS reverse proxy in front (see docs/deploy-vps.md).
+    ports:
+      - "127.0.0.1:8787:8787"
+    restart: unless-stopped
+
+volumes:
+  ngantor-data:

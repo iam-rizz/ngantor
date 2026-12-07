@@ -19,7 +19,12 @@ It is open source (MIT) and self-hostable. Version 0.2 ships a Cloudflare hub (W
 
 These steps use the repository checkout. Package names below are what the packages will be called once published.
 
-1. **Deploy the hub** to your own Cloudflare account (full steps in [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)):
+The hub runs in one of two places:
+
+- **Cloudflare**: a Worker plus one Durable Object on your own Cloudflare account. The steps below use it; full guide in [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md).
+- **Your own server (VPS)**: one Docker container with Bun and SQLite behind a TLS reverse proxy such as Caddy. Secrets go in a `.env` file instead of `wrangler secret put`, and the helper scripts run inside the image. Follow [docs/deploy-vps.md](docs/deploy-vps.md) for the hub (steps 1, 2, 4 and the hub side of 5), then install the hook as in step 3.
+
+1. **Deploy the hub** to your own Cloudflare account:
 
    ```sh
    npm ci
@@ -55,7 +60,7 @@ These steps use the repository checkout. Package names below are what the packag
    npx wrangler secret put NGANTOR_SESSION_SECRET -c apps/cloudflare/wrangler.jsonc
    ```
 
-   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); a TLS-terminating proxy in front of the hub must forward the original https scheme.
+   Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); on a VPS, the TLS-terminating proxy must forward the original https scheme and be listed in `NGANTOR_TRUSTED_PROXIES` (see [docs/deploy-vps.md](docs/deploy-vps.md)).
 
 5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. Set `NGANTOR_HERMES_SECRET` on the hub and follow [adapters/hermes/README.md](adapters/hermes/README.md).
 
@@ -71,7 +76,11 @@ Open the hub URL, start a Claude Code session, and the agent walks in. The hook 
 | `NGANTOR_ADMIN_USER`           | hub secret                                                                         | the admin user name                                              | none      |
 | `NGANTOR_ADMIN_PASSWORD_HASH`  | hub secret                                                                         | `pbkdf2-sha256$<iterations>$<salt>$<hash>`, from `login-secrets` | none      |
 | `NGANTOR_SESSION_SECRET`       | hub secret                                                                         | random string, at least 32 characters                            | none      |
+| `NGANTOR_HERMES_SECRET`        | hub secret                                                                         | at least 32 characters, shared with Hermes                       | none      |
+| `NGANTOR_TRUSTED_PROXIES`      | hub `.env` (VPS only)                                                              | comma-separated IPs/CIDRs of your reverse proxy                  | none      |
 | `NGANTOR_URL`, `NGANTOR_TOKEN` | adapter env vars, override `~/.ngantor/config.json`                                | hub URL, `ngt_live_...` token                                    | none      |
+
+On a VPS every hub setting, secrets included, is a line in `.env` (see [.env.example](.env.example)).
 
 ## Editing the office map
 
@@ -130,7 +139,7 @@ To replace the layout, edit `packages/web/public/map/office.json` and `packages/
 
 ### Redeploying
 
-After changing `theme.json` or the map, redeploy the web client the same way you deployed it (on Cloudflare, rebuild the web client and run your usual `wrangler deploy`; on a VPS, rebuild and restart). Open the page again with a hard refresh if your browser still shows the old look.
+After changing `theme.json` or the map, redeploy the web client the same way you deployed it (on Cloudflare, rebuild the web client and run your usual `wrangler deploy`; on a VPS, `docker compose up -d --build`). Open the page again with a hard refresh if your browser still shows the old look.
 
 ## Made with Ngantor
 
