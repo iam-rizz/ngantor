@@ -1,6 +1,9 @@
 import {
   clearSessionCookie,
   HERMES_MIN_SECRET_CHARS,
+  type HermesOrigin,
+  hermesIpKey,
+  isHermesHost,
   MAX_CREDENTIAL_CHARS,
   MIN_SESSION_SECRET_CHARS,
   mapHermes,
@@ -40,6 +43,7 @@ type ErrorCode =
   | "unauthorized"
   | "too_large"
   | "invalid"
+  | "invalid_host"
   | "stale_event"
   | "unsupported_version"
   | "wrong_source"
@@ -171,7 +175,14 @@ app.post("/ingest/hermes", async (c) => {
   } catch {
     return fail("invalid", 400);
   }
-  const mapped = await mapHermes(body);
+  // Hermes sends no machine name, so the hook URL may carry one; otherwise a keyed hash of the
+  // sender IP keeps two machines with the same profile apart without storing the IP.
+  const host = new URL(c.req.url).searchParams.get("host");
+  if (host !== null && !isHermesHost(host)) return fail("invalid_host", 400);
+  const ip = c.req.header("cf-connecting-ip");
+  const origin: HermesOrigin | undefined =
+    host !== null ? { host } : ip ? { ipKey: await hermesIpKey(ip, secret) } : undefined;
+  const mapped = await mapHermes(body, origin);
   if (mapped.kind === "invalid") return fail("invalid", 400);
   if (mapped.kind === "ignored") return c.json({ ignored: true }, 202);
 

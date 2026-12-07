@@ -20,11 +20,17 @@ Hermes sends signed outbound webhooks to your Ngantor hub. Nothing to install: i
    export NGANTOR_HERMES_SECRET=<your-secret>
    ```
 
-4. Merge `config.example.yaml` into `~/.hermes/config.yaml`, replacing `YOUR_HUB` with your hub's hostname.
+4. Merge `config.example.yaml` into `~/.hermes/config.yaml`, replacing `YOUR_HUB` with your hub's hostname and `YOUR_MACHINE` with a short name for this machine (see "Several machines" below).
 5. Restart Hermes.
 6. Run `hermes hooks list`. The `ngantor` entry must not be marked `UNSIGNED`; if it is, `NGANTOR_HERMES_SECRET` is not set in Hermes's environment.
 
 Delivery is fire-and-forget with a 5 second timeout, so a slow or unreachable hub cannot slow Hermes down.
+
+## Several machines
+
+Hermes does not send a machine name, so each machine names itself in the hook URL with `?host=`. The name may use `a-z`, `0-9` and `-`, up to 24 characters; anything else gets `400 invalid_host`. Characters are then named `Hermes · <host>` for the `default` profile and `Hermes · <host>/<profile>` for the others, so the `default` profile on two machines no longer shares one character.
+
+Without `?host=`, the hub tells machines apart by the sender's IP. The IP is turned into a key with HMAC under `NGANTOR_HERMES_SECRET`, so it cannot be recovered without the secret, and only the first 4 characters of that key are shown (`Hermes · ip-3fa2`). The IP itself is never stored. A machine whose IP changes shows up as a new character, and the old one leaves after 30 minutes without events; set `?host=` to avoid that.
 
 ## Privacy
 
@@ -32,7 +38,7 @@ Hermes sends each event's full payload to the hub. For `pre_llm_call` that inclu
 
 Tool arguments, prompts and commands are never stored. The hub keeps only the event name, the tool name and the kind of input requested, masked for secrets and cut to 64 characters. This detail is visible only to a logged-in admin, never to the public view.
 
-The profile name is shown only in labels ("Hermes · work"). The public id is a short hash of it, and with `NGANTOR_PUBLIC_LABELS=generic` the public view calls every Hermes agent "Hermes N".
+The profile and host names are shown only in labels ("Hermes · srv1/work"). The public id is a short hash of it, and with `NGANTOR_PUBLIC_LABELS=generic` the public view calls every Hermes agent "Hermes N".
 
 ## Limits
 

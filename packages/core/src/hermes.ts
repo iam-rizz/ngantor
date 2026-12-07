@@ -19,6 +19,30 @@ const AGENT_ID_PREFIX = "hermes:";
 const ID_HEX_CHARS = 12;
 export const HERMES_NAME = "Hermes";
 
+// Which machine a delivery came from: a host named in the hook URL, or a keyed hash of the sender IP.
+export type HermesOrigin = { host: string } | { ipKey: string };
+
+const HOST_RE = /^[a-z0-9-]{1,24}$/;
+export const isHermesHost = (h: string): boolean => HOST_RE.test(h);
+
+const IP_KEY_HEX_CHARS = 16;
+const IP_TAG_CHARS = 4;
+
+// Keyed with the Hermes secret so the key cannot be reversed by hashing every IPv4 address.
+export async function hermesIpKey(ip: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip)));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, IP_KEY_HEX_CHARS);
+}
+
 type Payload = Record<string, unknown>;
 
 const isRecord = (x: unknown): x is Payload =>
@@ -55,7 +79,13 @@ const lastSegment = (p: string) =>
     .filter((x) => x.length > 0)
     .pop();
 
-export async function mapHermes(payload: unknown): Promise<HermesResult> {
+function hermesLabel(where: string | undefined, profile: string): string {
+  const own = profile === DEFAULT_PROFILE ? undefined : profile;
+  if (where === undefined) return own === undefined ? HERMES_NAME : `${HERMES_NAME} · ${own}`;
+  return own === undefined ? `${HERMES_NAME} · ${where}` : `${HERMES_NAME} · ${where}/${own}`;
+}
+
+export async function mapHermes(payload: unknown, origin?: HermesOrigin): Promise<HermesResult> {
   if (!isRecord(payload)) return { kind: "invalid" };
   const hook = str(payload.hook_event_name);
   const ts = str(payload.timestamp);
@@ -66,11 +96,21 @@ export async function mapHermes(payload: unknown): Promise<HermesResult> {
     FIELD_MAX,
   ).trimEnd();
   const name = profile.length > 0 ? profile : DEFAULT_PROFILE;
-  const agentId = `${AGENT_ID_PREFIX}${(await sha256Hex(name)).slice(0, ID_HEX_CHARS)}`;
+  // Prefixes keep a host and an ip key with the same text apart; "/" cannot occur in either.
+  const scope =
+    origin === undefined ? undefined : "host" in origin ? `h:${origin.host}` : `i:${origin.ipKey}`;
+  const idInput = scope === undefined ? name : `${scope}/${name}`;
+  const agentId = `${AGENT_ID_PREFIX}${(await sha256Hex(idInput)).slice(0, ID_HEX_CHARS)}`;
+  const where =
+    origin === undefined
+      ? undefined
+      : "host" in origin
+        ? origin.host
+        : `ip-${origin.ipKey.slice(0, IP_TAG_CHARS)}`;
   const cwd = str(payload.cwd);
   const dir = cwd ? lastSegment(cwd.replace(CONTROL_CHARS, "")) : undefined;
   const label: NgantorEvent["label"] = {
-    name: name === DEFAULT_PROFILE ? HERMES_NAME : `${HERMES_NAME} · ${name}`,
+    name: hermesLabel(where, name),
   };
   if (dir) label.project = cut(dir, FIELD_MAX);
 

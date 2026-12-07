@@ -2,6 +2,7 @@ import { createExecutionContext, evictDurableObject, runInDurableObject } from "
 import { env, exports } from "cloudflare:workers";
 import { createHmac } from "node:crypto";
 import {
+  hermesIpKey,
   type NgantorEvent,
   type OfficeState,
   SESSION_COOKIE,
@@ -149,9 +150,10 @@ describe("hermes", () => {
     body: Uint8Array | string,
     headers: Record<string, string> = { "x-hermes-signature-256": sign(body) },
     e: Env = env,
+    query = "",
   ) =>
     worker.fetch(
-      new Request("https://hub.test/ingest/hermes", {
+      new Request(`https://hub.test/ingest/hermes${query}`, {
         method: "POST",
         headers: { "content-type": "application/json", ...headers },
         body,
@@ -226,6 +228,48 @@ describe("hermes", () => {
     expect(Object.keys((await storedState())?.agents ?? {})).toContain(id);
     det.ws.close();
     pub.ws.close();
+  });
+
+  const idOf = async (input: string) => `hermes:${(await sha256Hex(input)).slice(0, 12)}`;
+  const signedWith = (obj: unknown, query: string, extra: Record<string, string> = {}) => {
+    const body = JSON.stringify(obj);
+    return hermes(body, { "x-hermes-signature-256": sign(body), ...extra }, env, query);
+  };
+
+  it("keys the character by ?host= and names it after the host", async () => {
+    const res = await signedWith(payload({ profile: "bot2" }), "?host=srv1");
+    expect(res.status).toBe(202);
+    const agent = (await storedState())?.agents[await idOf("h:srv1/bot2")];
+    expect(agent?.label.name).toBe("Hermes · srv1/bot2");
+  });
+
+  it("rejects an invalid ?host= after the signature check", async () => {
+    for (const q of ["?host=Pro%20Host", "?host=", `?host=${"a".repeat(25)}`, "?host=a%2Fb"]) {
+      const res = await signedWith(payload(), q);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_host" });
+    }
+    const unsigned = await hermes(JSON.stringify(payload()), {}, env, "?host=Bad");
+    expect(unsigned.status).toBe(401);
+  });
+
+  it("falls back to a keyed hash of the sender IP and never stores the IP", async () => {
+    const ip = "198.51.100.23";
+    const res = await signedWith(payload(), "", { "cf-connecting-ip": ip });
+    expect(res.status).toBe(202);
+    const key = await hermesIpKey(ip, env.NGANTOR_HERMES_SECRET ?? "");
+    const state = await storedState();
+    const agent = state?.agents[await idOf(`i:${key}/default`)];
+    expect(agent?.label.name).toBe(`Hermes · ip-${key.slice(0, 4)}`);
+    expect(JSON.stringify(state)).not.toContain(ip);
+  });
+
+  it("prefers ?host= over the sender IP", async () => {
+    const res = await signedWith(payload(), "?host=prohost", {
+      "cf-connecting-ip": "198.51.100.24",
+    });
+    expect(res.status).toBe(202);
+    expect((await storedState())?.agents[await idOf("h:prohost/default")]).toBeDefined();
   });
 
   it("ignores post_tool_call without touching state", async () => {

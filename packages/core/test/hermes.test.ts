@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/auth";
 import { parseEvent } from "../src/event";
-import { HERMES_MIN_SECRET_CHARS, mapHermes, verifyHermesSignature } from "../src/hermes";
+import {
+  HERMES_MIN_SECRET_CHARS,
+  hermesIpKey,
+  isHermesHost,
+  mapHermes,
+  verifyHermesSignature,
+} from "../src/hermes";
 
 const p = (over: Record<string, unknown> = {}) => ({
   hook_event_name: "on_session_start",
@@ -249,5 +255,83 @@ describe("verifyHermesSignature", () => {
     expect(await verifyHermesSignature(body, null, secret)).toBe(false);
     expect(await verifyHermesSignature(body, `sha256=${hex.slice(2)}`, secret)).toBe(false);
     expect(await verifyHermesSignature(body, `sha256=${hex}00`, secret)).toBe(false);
+  });
+});
+
+describe("mapHermes origin", () => {
+  const SECRET = "s".repeat(40);
+
+  it("separates the same profile on different hosts", async () => {
+    const a = await mapHermes(p(), { host: "prohost" });
+    const b = await mapHermes(p(), { host: "srv1" });
+    if (a.kind !== "event" || b.kind !== "event") throw new Error("expected events");
+    expect(a.event.agentId).not.toBe(b.event.agentId);
+    expect(a.event.agentId).not.toBe(await hid("default"));
+    expect(a.event.agentId).toMatch(/^hermes:[0-9a-f]{12}$/);
+    expect(a.event.agentId).not.toContain("prohost");
+  });
+
+  it("names a host's default profile 'Hermes · host' and others 'Hermes · host/profile'", async () => {
+    const d = await mapHermes(p(), { host: "prohost" });
+    const w = await mapHermes(p({ profile: "bot2" }), { host: "srv1" });
+    if (d.kind !== "event" || w.kind !== "event") throw new Error("expected events");
+    expect(d.event.label.name).toBe("Hermes · prohost");
+    expect(w.event.label.name).toBe("Hermes · srv1/bot2");
+  });
+
+  it("keeps ids stable for the same host and profile", async () => {
+    const a = await mapHermes(p({ profile: "bot2" }), { host: "srv1" });
+    const b = await mapHermes(p({ profile: "bot2", hook_event_name: "pre_llm_call" }), {
+      host: "srv1",
+    });
+    if (a.kind !== "event" || b.kind !== "event") throw new Error("expected events");
+    expect(a.event.agentId).toBe(b.event.agentId);
+  });
+
+  it("separates by ip key and shows only a 4-char tag of it", async () => {
+    const k1 = await hermesIpKey("203.0.113.7", SECRET);
+    const k2 = await hermesIpKey("2001:db8::1", SECRET);
+    const a = await mapHermes(p(), { ipKey: k1 });
+    const b = await mapHermes(p(), { ipKey: k2 });
+    if (a.kind !== "event" || b.kind !== "event") throw new Error("expected events");
+    expect(a.event.agentId).not.toBe(b.event.agentId);
+    expect(a.event.label.name).toBe(`Hermes · ip-${k1.slice(0, 4)}`);
+    const json = JSON.stringify(a.event);
+    expect(json).not.toContain("203.0.113.7");
+    expect(json).not.toContain(k1);
+  });
+
+  it("does not let a host collide with an ip key of the same text", async () => {
+    const k = await hermesIpKey("203.0.113.7", SECRET);
+    const a = await mapHermes(p(), { ipKey: k });
+    const b = await mapHermes(p(), { host: k });
+    if (a.kind !== "event" || b.kind !== "event") throw new Error("expected events");
+    expect(a.event.agentId).not.toBe(b.event.agentId);
+  });
+
+  it("passes parseEvent with the longest host and profile", async () => {
+    const r = await mapHermes(p({ profile: "😀".repeat(64) }), { host: "a".repeat(24) });
+    if (r.kind !== "event") throw new Error("expected event");
+    expect(parseEvent(r.event, new Date("2026-12-06T10:00:01Z")).ok).toBe(true);
+  });
+});
+
+describe("hermesIpKey", () => {
+  it("is keyed by the secret, stable, and hex", async () => {
+    const a = await hermesIpKey("203.0.113.7", "a".repeat(40));
+    expect(a).toMatch(/^[0-9a-f]{16}$/);
+    expect(await hermesIpKey("203.0.113.7", "a".repeat(40))).toBe(a);
+    expect(await hermesIpKey("203.0.113.7", "b".repeat(40))).not.toBe(a);
+    expect(a).not.toBe((await sha256Hex("203.0.113.7")).slice(0, 16));
+  });
+});
+
+describe("isHermesHost", () => {
+  it("accepts lowercase letters, digits and dashes up to 24 chars", () => {
+    for (const h of ["prohost", "srv1", "a", "my-box-2", "a".repeat(24)])
+      expect(isHermesHost(h)).toBe(true);
+    for (const h of ["", "A", "pro host", "a/b", "ip.1", "a".repeat(25), "ünï"]) {
+      expect(isHermesHost(h)).toBe(false);
+    }
   });
 });
