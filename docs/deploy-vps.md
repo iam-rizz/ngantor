@@ -6,7 +6,7 @@ The examples use `hub.example.com`; replace it with your own domain.
 
 ## 1. Prerequisites
 
-- A Linux server with Docker Engine and the Compose plugin (`docker compose version`).
+- A Linux server with Docker Engine 25 or newer and a recent Compose v2 plugin (check with `docker version` and `docker compose version`). The image's health check uses `--start-interval`, which older engines refuse at build time.
 - A domain name whose DNS points at the server, and ports 80 and 443 open for the proxy.
 - `git` to check out the repository. Bun and Node are not needed on the server: the secret scripts below run inside the image.
 
