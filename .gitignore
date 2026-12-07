@@ -16,3 +16,4 @@ test-results/
 out/
 data/
 apps/node/data/
+apps/node/.e2e-data/
