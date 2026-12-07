@@ -101,9 +101,12 @@ export const publicLabels = (env: HubEnv): PublicLabels =>
   env.NGANTOR_PUBLIC_LABELS === "generic" ? "generic" : "project";
 
 // A browser always sends Origin on cross-site POSTs; its absence means a non-browser client.
-const originOk = (req: Request): boolean => {
+// The scheme comes from the resolved client: behind a TLS proxy the runtime's URL is still http.
+const originOk = (req: Request, client: ClientInfo): boolean => {
   const origin = req.headers.get("origin");
-  return origin === null || origin === new URL(req.url).origin;
+  if (origin === null) return true;
+  const url = new URL(req.url);
+  return origin === `${client.secure ? "https:" : url.protocol}//${url.host}`;
 };
 
 // Content-Length can lie or be absent (chunked), so the stream is read with a hard cap too.
@@ -222,7 +225,7 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
     const client = deps.client(req, c.env);
     // Before checkLogin so plain-http attempts never reserve a lockout slot.
     if (!client.secure && !client.loopback) return fail("https_required", 403);
-    if (!originOk(req)) return fail("bad_origin", 403);
+    if (!originOk(req, client)) return fail("bad_origin", 403);
     const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     if (mediaType !== "application/json") {
       return fail("unsupported_media_type", 415);
@@ -274,10 +277,11 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
 
   app.post("/auth/logout", (c) => {
     const req = c.req.raw;
-    if (!originOk(req)) return fail("bad_origin", 403);
+    const client = deps.client(req, c.env);
+    if (!originOk(req, client)) return fail("bad_origin", 403);
     return new Response(null, {
       status: 204,
-      headers: { "Set-Cookie": clearSessionCookie(deps.client(req, c.env).secure) },
+      headers: { "Set-Cookie": clearSessionCookie(client.secure) },
     });
   });
 

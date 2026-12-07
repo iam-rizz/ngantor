@@ -85,6 +85,37 @@ function rawGet(hub: Hub, path: string): Promise<{ status: number; body: string 
   });
 }
 
+// fetch() cannot set Host, so a raw request stands in for a reverse proxy that keeps the browser's Host.
+function rawPost(
+  hub: Hub,
+  path: string,
+  headers: Record<string, string>,
+  body = "",
+): Promise<{ status: number; setCookie: string | undefined; body: string }> {
+  const url = new URL(hub.url);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { host: url.hostname, port: url.port, path, method: "POST", headers },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (d: string) => {
+          text += d;
+        });
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            setCookie: res.headers["set-cookie"]?.[0],
+            body: text,
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
 const cookiePair = (setCookie: string | null): string => setCookie?.split(";")[0] ?? "";
 
 const countOf = (haystack: string, needle: string) => haystack.split(needle).length - 1;
@@ -254,6 +285,49 @@ describe("bun hub behind a trusted proxy", () => {
     });
     expect(res.status).toBe(204);
     expect(res.headers.get("set-cookie")).toMatch(/;\s*Secure/i);
+  });
+
+  describe("browser login through an https proxy that keeps Host", () => {
+    const PUBLIC_HOST = "hub.example.com";
+    const proxied = (origin: string, extra: Record<string, string> = {}) => ({
+      host: PUBLIC_HOST,
+      origin,
+      "x-forwarded-proto": "https",
+      "x-forwarded-for": "198.51.100.7",
+      ...extra,
+    });
+    const credentials = JSON.stringify({
+      username: TEST_ADMIN_USER,
+      password: TEST_ADMIN_PASSWORD,
+    });
+    const json = { "content-type": "application/json" };
+
+    it("accepts login and logout with the matching https Origin", async () => {
+      const ok = await rawPost(
+        hub,
+        "/auth/login",
+        proxied(`https://${PUBLIC_HOST}`, json),
+        credentials,
+      );
+      expect(ok.status).toBe(204);
+      expect(ok.setCookie).toMatch(/;\s*Secure/i);
+
+      const out = await rawPost(hub, "/auth/logout", proxied(`https://${PUBLIC_HOST}`));
+      expect(out.status).toBe(204);
+      expect(out.setCookie).toMatch(/;\s*Secure/i);
+    });
+
+    it("refuses login and logout with a mismatched Origin", async () => {
+      for (const origin of [`http://${PUBLIC_HOST}`, "https://evil.example.net"]) {
+        const bad = await rawPost(hub, "/auth/login", proxied(origin, json), credentials);
+        expect(bad.status).toBe(403);
+        expect(JSON.parse(bad.body)).toEqual({ error: "bad_origin" });
+
+        const badOut = await rawPost(hub, "/auth/logout", proxied(origin));
+        expect(badOut.status).toBe(403);
+        expect(JSON.parse(badOut.body)).toEqual({ error: "bad_origin" });
+      }
+    });
   });
 
   it("locks out by the forwarded client IP", async () => {

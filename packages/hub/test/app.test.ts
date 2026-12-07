@@ -117,6 +117,31 @@ describe("createApp", () => {
     expect(b.headers.get("set-cookie")).not.toContain("Secure");
   });
 
+  // Behind a TLS proxy the runtime sees an http:// URL, but the browser's Origin is https.
+  it("checks Origin against https when the client is secure, even on an http request URL", async () => {
+    const proxied = harness({ ip: "203.0.113.5", secure: true, loopback: false });
+    const logout = (origin: string) => ({ method: "POST", headers: { origin } });
+
+    const ok = await proxied.app.request("http://hub.test/auth/login", login(), env);
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get("set-cookie")).toContain("Secure");
+    const out = await proxied.app.request("http://hub.test/auth/logout", logout(ORIGIN), env);
+    expect(out.status).toBe(204);
+
+    for (const origin of ["http://hub.test", "https://evil.test"]) {
+      const bad = await proxied.app.request(
+        "http://hub.test/auth/login",
+        login(ADMIN, PASSWORD, origin),
+        env,
+      );
+      expect(bad.status).toBe(403);
+      expect(await bad.json()).toEqual({ error: "bad_origin" });
+      const badOut = await proxied.app.request("http://hub.test/auth/logout", logout(origin), env);
+      expect(badOut.status).toBe(403);
+      expect(await badOut.json()).toEqual({ error: "bad_origin" });
+    }
+  });
+
   it("locks out by client ip, or by 'unknown' when the ip is missing", async () => {
     const known = harness({ ip: "203.0.113.9", secure: true, loopback: false });
     await known.app.request(`${ORIGIN}/auth/login`, login(), env);

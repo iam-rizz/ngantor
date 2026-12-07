@@ -124,7 +124,9 @@ docker compose up -d
 
 **Without a trusted proxy, login through the proxy is refused.** The hub sees plain http from a non-loopback address, so `/auth/login` answers 403 `https_required` even though the browser uses https, and the log warns once that a request carried proxy headers from an untrusted peer. This is deliberate: the hub fails closed rather than accept a password or set a cookie without `Secure` when it cannot tell how the request arrived. With the proxy trusted, the hub sees https, the session cookie gets `Secure`, and the real client IP is used for the login rate limit and for telling Hermes machines apart.
 
-Another proxy works the same way: forward to `127.0.0.1:8787` (or to `ngantor:8787` on the Compose network), set `X-Forwarded-For` and `X-Forwarded-Proto`, and put the address the hub sees it connect from in `NGANTOR_TRUSTED_PROXIES`. A proxy on the host reaches the container through the Docker network gateway, which lies inside the network's subnet.
+Another proxy works the same way: forward to `127.0.0.1:8787` (or to `ngantor:8787` on the Compose network), set `X-Forwarded-For` and `X-Forwarded-Proto`, and put the address the hub sees it connect from in `NGANTOR_TRUSTED_PROXIES`.
+
+**The proxy must keep the original `Host` header.** Login and logout compare the browser's `Origin` (`https://hub.example.com`) with the scheme from `X-Forwarded-Proto` and the `Host` the hub receives; if the proxy replaces `Host` with the upstream address, both answer 403 `bad_origin`. Caddy keeps `Host` by default. nginx does not, so add `proxy_set_header Host $host;` next to `proxy_set_header X-Forwarded-For $remote_addr;` and `proxy_set_header X-Forwarded-Proto $scheme;`. A proxy on the host reaches the container through the Docker network gateway, which lies inside the network's subnet.
 
 Requests from inside the container itself (`127.0.0.1`, no proxy headers) may still log in over http, like `wrangler dev` on `localhost`.
 
