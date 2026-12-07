@@ -35,6 +35,13 @@ if (user.length === 0) usage("User name is empty.");
 if (user.length > MAX_CREDENTIAL_CHARS) {
   usage(`User name is too long (max ${MAX_CREDENTIAL_CHARS} characters).`);
 }
+// Compose's .env has no escape for these: `'` ends a quoted value, `#` can start a comment, and a
+// line break or control character would end or corrupt the line.
+if (format === "env" && /['#\p{Cc}]/u.test(user)) {
+  usage(
+    "This user name cannot be written to a .env file: it contains ', # or a control character (such as a line break). Choose another name.",
+  );
+}
 
 const password = await text(process.stdin);
 if (password.length === 0) usage("Password is empty (nothing on stdin).");

@@ -44,7 +44,7 @@ docker compose run --rm -T ngantor bun packages/hub/scripts/token.ts --format en
 
 `NGANTOR_TOKEN_HASHES` is a comma-separated list. For a second token, run the command without `>> .env` and append the printed hash to the existing line instead of adding a new one. To revoke a token, remove its hash and run `docker compose up -d` again.
 
-**Login** (optional, needed to see detail). The password comes from stdin (12 to 256 characters); replace `YOUR_NAME` with your user name:
+**Login** (optional, needed to see detail). The password comes from stdin (12 to 256 characters); replace `YOUR_NAME` with your user name (it may not contain `'`, `#` or a line break, which a `.env` file cannot hold; the script refuses such a name):
 
 ```sh
 read -rs P && printf %s "$P" | docker compose run --rm -T ngantor bun packages/hub/scripts/login-secrets.ts --user YOUR_NAME --format env >> .env; unset P
