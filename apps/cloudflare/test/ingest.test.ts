@@ -41,6 +41,12 @@ const storedState = (stub = office()) =>
   runInDurableObject(stub, (_i, state) => state.storage.get<OfficeState>("state"));
 
 describe("ingest", () => {
+  it("answers /healthz", async () => {
+    const res = await exports.default.fetch("https://hub.test/healthz");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
   it("accepts valid event with valid token", async () => {
     const res = await post("/ingest/claude-code", event());
     expect(res.status).toBe(202);

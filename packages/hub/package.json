@@ -9,7 +9,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "token": "bun scripts/token.ts",
+    "login-secrets": "bun scripts/login-secrets.ts"
   },
   "dependencies": {
     "@ngantor/core": "*",

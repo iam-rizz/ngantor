@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "token": "bun scripts/token.ts",
-    "login-secrets": "bun scripts/login-secrets.ts",
+    "token": "bun ../../packages/hub/scripts/token.ts",
+    "login-secrets": "bun ../../packages/hub/scripts/login-secrets.ts",
     "dev": "wrangler dev"
   },
   "dependencies": {
