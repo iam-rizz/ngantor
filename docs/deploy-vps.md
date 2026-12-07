@@ -179,10 +179,11 @@ docker compose cp ngantor:/data/backup.sqlite ./ngantor-backup.sqlite
 docker compose exec ngantor rm /data/backup.sqlite
 ```
 
-To restore, stop the hub, copy the file back, give it to the `bun` user, and start again:
+To restore, stop the hub, delete the old write-ahead log files, copy the file back, give it to the `bun` user, and start again. The `-wal` and `-shm` files belong to the old database: if the hub did not stop cleanly (killed, out of memory, host crash), SQLite would replay that log onto the restored file and mix old and restored state.
 
 ```sh
 docker compose stop ngantor
+docker compose run --rm --no-deps --user root --entrypoint rm ngantor -f /data/ngantor.sqlite-wal /data/ngantor.sqlite-shm
 docker compose cp ./ngantor-backup.sqlite ngantor:/data/ngantor.sqlite
 docker compose run --rm --no-deps --user root --entrypoint chown ngantor bun:bun /data/ngantor.sqlite
 docker compose start ngantor
