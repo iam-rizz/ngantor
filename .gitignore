@@ -14,3 +14,5 @@ playwright-report/
 test-results/
 .capture/
 out/
+data/
+apps/node/data/
