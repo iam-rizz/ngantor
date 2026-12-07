@@ -55,7 +55,11 @@ const secrets: [string, string][] = [
 ];
 
 if (format === "env") {
-  for (const [name, value] of secrets) console.log(`${name}=${value}`);
+  // Docker Compose expands $NAME inside unquoted env_file values, which would cut the password
+  // hash apart at each `$`; single-quoted values are taken literally.
+  for (const [name, value] of secrets) {
+    console.log(value.includes("$") ? `${name}='${value}'` : `${name}=${value}`);
+  }
 } else {
   console.log(
     "Set these three secrets on the hub from the repo root (run each command, paste the value when asked):\n",
