@@ -1,64 +1,67 @@
 import { DurableObject } from "cloudflare:workers";
+import type { NgantorEvent, OfficeState } from "@ngantor/core";
 import {
-  applyEvent,
-  type Change,
-  clearLoginFailures,
-  type DetailMessage,
-  detailMessages,
-  detailSnapshot,
-  emptyOffice,
-  type LoginFailures,
-  loginLocked,
-  type NgantorEvent,
-  nextDeadline,
-  type OfficeState,
-  type PublicLabels,
-  publicMessages,
-  publicSnapshot,
-  RateLimiter,
-  recordLoginFailure,
-  type ServerMessage,
-  tick,
-  toActivityItem,
-} from "@ngantor/core";
+  type Channel,
+  type HubSocket,
+  type LoginLock,
+  OfficeCore,
+  PING_FRAME,
+  PONG_FRAME,
+  WS_CLOSE_GOING_AWAY,
+} from "@ngantor/hub";
 
-const STATE_KEY = "state";
-const LOGIN_FAILURES_KEY = "login-failures";
-const EVENTS_PER_SECOND = 20;
-const PUBLIC_TAG = "public";
-const DETAIL_TAG = "detail";
-const PING_FRAME = "ping";
-const PONG_FRAME = "pong";
-const WS_CLOSE_GOING_AWAY = 1001;
-const WS_CLOSE_SESSION_EXPIRED = 4001;
+const PUBLIC_TAG: Channel = "public";
+const DETAIL_TAG: Channel = "detail";
 
 interface DetailAttachment {
   user: string;
   exp: number;
 }
 
+// Sockets outlive hibernation but this object does not, so expiry travels in the serialized attachment.
+function hubSocket(ws: WebSocket): HubSocket {
+  const att = ws.deserializeAttachment() as DetailAttachment | null;
+  return {
+    send: (text) => ws.send(text),
+    close: (code, reason) => ws.close(code, reason),
+    exp: att ? att.exp : null,
+  };
+}
+
 export class Office extends DurableObject<Env> {
-  private state: OfficeState = emptyOffice();
-  private loginFailures: LoginFailures = Object.create(null);
-  private readonly limiter = new RateLimiter({
-    perSecond: EVENTS_PER_SECOND,
-    now: () => Date.now(),
-  });
+  private readonly core: OfficeCore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Answered by the runtime without waking the object, so heartbeats stay free while it hibernates.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING_FRAME, PONG_FRAME));
-    ctx.blockConcurrencyWhile(async () => {
-      this.state = (await ctx.storage.get<OfficeState>(STATE_KEY)) ?? emptyOffice();
-      const stored = await ctx.storage.get<LoginFailures>(LOGIN_FAILURES_KEY);
-      // Rebuilt on a null-prototype object: the stored copy is plain and IP keys are attacker-influenced.
-      this.loginFailures = Object.assign(Object.create(null), stored ?? {});
+    const storage = ctx.storage;
+    this.core = new OfficeCore({
+      store: {
+        get: (key) => storage.get(key),
+        put: (key, value) => storage.put(key, value),
+      },
+      scheduler: {
+        set: (at) => (at === null ? storage.deleteAlarm() : storage.setAlarm(at)),
+      },
+      sockets: {
+        list: (channel) => ctx.getWebSockets(channel).map(hubSocket),
+      },
+      config: {
+        labels: env.NGANTOR_PUBLIC_LABELS === "generic" ? "generic" : "project",
+        adminUser: env.NGANTOR_ADMIN_USER,
+      },
     });
+    ctx.blockConcurrencyWhile(() => this.core.load());
   }
 
-  private get labels(): PublicLabels {
-    return this.env.NGANTOR_PUBLIC_LABELS === "generic" ? "generic" : "project";
+  // Kept on the object so the Worker tests can age agents in place, as they did before OfficeCore.
+  get state(): OfficeState {
+    return this.core.state;
+  }
+
+  set state(next: OfficeState) {
+    this.core.state = next;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -76,14 +79,10 @@ export class Office extends DurableObject<Env> {
       const attachment: DetailAttachment = { user, exp };
       this.ctx.acceptWebSocket(server, [DETAIL_TAG]);
       server.serializeAttachment(attachment);
-      if (Date.now() >= exp) {
-        this.closeExpired(server);
-      } else {
-        this.safeSend(server, detailSnapshot(this.state, user));
-      }
+      this.core.open(hubSocket(server), DETAIL_TAG);
     } else {
       this.ctx.acceptWebSocket(server, [PUBLIC_TAG]);
-      this.safeSend(server, publicSnapshot(this.state, this.labels));
+      this.core.open(hubSocket(server), PUBLIC_TAG);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -110,92 +109,19 @@ export class Office extends DurableObject<Env> {
     }
   }
 
-  async ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited"> {
-    if (!this.limiter.allow(credId)) return "rate_limited";
-    const prev = this.state;
-    const { state, changes } = applyEvent(prev, ev, Date.now());
-    if (changes.length > 0) await this.commit(state, changes);
-    // applyEvent hands back the same state object when it ignores an event; anything else was accepted.
-    if (state !== prev) {
-      // With no changes, recent is only updated in memory (0.1a commit rule: no write without a change).
-      this.state = state;
-      this.broadcastDetail({ v: 1, type: "activity", item: toActivityItem(ev) });
-    }
-    await this.reschedule();
-    return "ok";
+  ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited"> {
+    return this.core.ingest(ev, credId);
   }
 
-  // Reserves the attempt as a failure in the same call that checks the lock, so parallel
-  // requests cannot all pass before any of them is counted. Success clears it afterwards.
-  async checkLogin(ip: string): Promise<ReturnType<typeof loginLocked>> {
-    const now = Date.now();
-    const lock = loginLocked(this.loginFailures, ip, now);
-    if (lock.locked) return lock;
-    // Memory is updated before the await so a concurrent call sees the reservation.
-    this.loginFailures = recordLoginFailure(this.loginFailures, ip, now);
-    await this.ctx.storage.put(LOGIN_FAILURES_KEY, this.loginFailures);
-    return lock;
+  checkLogin(ip: string): Promise<LoginLock> {
+    return this.core.checkLogin(ip);
   }
 
-  async loginSucceeded(ip: string): Promise<void> {
-    if (!Object.hasOwn(this.loginFailures, ip)) return;
-    this.loginFailures = clearLoginFailures(this.loginFailures, ip);
-    await this.ctx.storage.put(LOGIN_FAILURES_KEY, this.loginFailures);
+  loginSucceeded(ip: string): Promise<void> {
+    return this.core.loginSucceeded(ip);
   }
 
-  async alarm(): Promise<void> {
-    const { state, changes } = tick(this.state, Date.now());
-    if (changes.length > 0) await this.commit(state, changes);
-    await this.reschedule();
-  }
-
-  // Memory only changes after the put succeeds, so a failed write never leaks unsaved state to clients.
-  private async commit(state: OfficeState, changes: Change[]): Promise<void> {
-    await this.ctx.storage.put(STATE_KEY, state);
-    this.state = state;
-    for (const msg of publicMessages(state, changes, this.labels)) this.broadcast(msg);
-    for (const msg of detailMessages(state, changes)) this.broadcastDetail(msg);
-  }
-
-  private async reschedule(): Promise<void> {
-    const deadline = nextDeadline(this.state);
-    if (deadline === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(deadline);
-  }
-
-  private broadcast(msg: ServerMessage): void {
-    for (const ws of this.ctx.getWebSockets(PUBLIC_TAG)) this.safeSend(ws, msg);
-  }
-
-  // Expiry is enforced per frame: a socket whose session ran out is closed instead of sent to.
-  // Open sockets are not re-checked against NGANTOR_SESSION_SECRET. Rotating it signs everyone
-  // out only because `wrangler secret put` deploys a new version, which restarts this object and
-  // drops its sockets; any rotation path without a redeploy must close detail sockets itself.
-  private broadcastDetail(msg: DetailMessage): void {
-    const now = Date.now();
-    for (const ws of this.ctx.getWebSockets(DETAIL_TAG)) {
-      const att = ws.deserializeAttachment() as DetailAttachment | null;
-      if (!att || now >= att.exp) {
-        this.closeExpired(ws);
-        continue;
-      }
-      this.safeSend(ws, msg);
-    }
-  }
-
-  private closeExpired(ws: WebSocket): void {
-    try {
-      ws.close(WS_CLOSE_SESSION_EXPIRED, "session_expired");
-    } catch (err) {
-      console.warn("websocket close failed", err);
-    }
-  }
-
-  private safeSend(ws: WebSocket, msg: ServerMessage): void {
-    try {
-      ws.send(JSON.stringify(msg));
-    } catch (err) {
-      console.warn("websocket send failed", err);
-    }
+  alarm(): Promise<void> {
+    return this.core.alarm();
   }
 }
