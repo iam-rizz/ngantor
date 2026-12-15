@@ -10,7 +10,7 @@ import { runLogout } from "./session";
 import { setSelectColor, setShirtPalette } from "./sprites";
 import { Store } from "./store";
 import { applyTheme, DEFAULT_THEME, loadTheme } from "./theme";
-import { createToken, listTokens, revokeToken } from "./tokens";
+import { createToken, listTokens, revokeToken, type TokenKind } from "./tokens";
 import { headerText, titleText, waitingCount } from "./waiting";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
@@ -154,21 +154,22 @@ const openLogin = (afterSuccess?: () => void) => {
   });
 };
 
-const openJoin = () => {
+const openJoin = (tab: TokenKind = "claude-code") => {
   const modal = openJoinModal(document, {
     origin: location.origin,
     officeName,
     mode: store.mode,
+    tab,
     listTokens: () => listTokens(),
-    createToken: (name) => createToken(name),
+    createToken: (name, kind) => createToken(name, kind),
     revokeToken: (id) => revokeToken(id),
     copy: copyText,
     // Back to the guide afterwards; it turns into the admin view when the session's snapshot lands.
-    onLogin: () =>
+    onLogin: (from) =>
       openLogin(() => {
         // Closing the guide then returns to its own button, not to the sign-out button.
         join.focus();
-        openJoin();
+        openJoin(from);
       }),
   });
   if (modal) joinModal = modal;
@@ -200,7 +201,7 @@ panel.addEventListener("click", (e) => {
   if (row?.dataset.id) select(row.dataset.id);
   else void onAction(e);
 });
-join.addEventListener("click", openJoin);
+join.addEventListener("click", () => openJoin());
 auth.addEventListener("click", (e) => void onAction(e));
 
 store.subscribe(render);

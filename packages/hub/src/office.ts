@@ -23,6 +23,7 @@ import {
 import type { Channel, HubSocket, KvStore, OfficeConfig, Scheduler, SocketSet } from "./ports";
 import {
   type AddTokenResult,
+  type HermesMachine,
   type MachineToken,
   planAddToken,
   type TokenInfo,
@@ -157,18 +158,23 @@ export class OfficeCore {
   async hasToken(hash: string): Promise<boolean> {
     let found = false;
     for (const t of this.tokens) {
-      if (timingSafeEqual(hash, t.hash)) found = true;
+      if (t.secret === undefined && timingSafeEqual(hash, t.hash)) found = true;
     }
     return found;
+  }
+
+  async hermesMachine(id: string): Promise<HermesMachine | null> {
+    const found = this.tokens.find((t) => t.id === id);
+    return found?.secret === undefined ? null : { name: found.name, secret: found.secret };
   }
 
   async listTokens(): Promise<TokenInfo[]> {
     return this.tokens.map(tokenInfo);
   }
 
-  addToken(name: string, hash: string): Promise<AddTokenResult> {
+  addToken(name: string, hash: string, secret?: string): Promise<AddTokenResult> {
     return this.exclusive(async () => {
-      const plan = planAddToken(this.tokens, name, hash, this.now());
+      const plan = planAddToken(this.tokens, name, hash, this.now(), secret);
       if (!plan.ok) return plan;
       await this.saveTokens([...this.tokens, plan.token]);
       return { ok: true, token: tokenInfo(plan.token) };

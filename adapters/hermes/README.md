@@ -2,6 +2,16 @@
 
 Hermes sends signed outbound webhooks to your Ngantor hub. Nothing to install: it is configuration only.
 
+## From the hub page (recommended)
+
+If login is set up on the hub, no server access is needed. Open the hub, press **Gabung**, choose **Hermes**, sign in, name the machine and press **Buat secret**. The page shows the line for `~/.hermes/.env` and the hook for `~/.hermes/config.yaml`, both filled in. Restart Hermes and check with `hermes hooks list`.
+
+Each machine gets its own secret and its own URL, `/ingest/hermes?machine=<id>`. The hub shows the secret once and uses the registered name as the machine name, whatever `?host=` says. Revoking the machine on the page stops its events at once and leaves the others alone.
+
+## With one shared secret
+
+This way works without login. Every machine uses the same secret.
+
 1. Generate a secret (at least 32 characters):
 
    ```sh
@@ -34,7 +44,7 @@ Delivery is fire-and-forget with a 5 second timeout, so a slow or unreachable hu
 
 ## Several machines
 
-Hermes does not send a machine name, so each machine names itself in the hook URL with `?host=`. The name may use `a-z`, `0-9` and `-`, up to 24 characters; anything else gets `400 invalid_host`. Characters are then named `Hermes · <host>` for the `default` profile and `Hermes · <host>/<profile>` for the others, so the `default` profile on two machines no longer shares one character.
+A machine added from the hub page is named by its registration. With the shared secret, Hermes does not send a machine name, so each machine names itself in the hook URL with `?host=`. The name may use `a-z`, `0-9` and `-`, up to 24 characters; anything else gets `400 invalid_host`. Characters are then named `Hermes · <host>` for the `default` profile and `Hermes · <host>/<profile>` for the others, so the `default` profile on two machines no longer shares one character.
 
 Without `?host=`, the hub tells machines apart by the sender's IP (on a VPS, the real client IP only if the reverse proxy is in `NGANTOR_TRUSTED_PROXIES`; otherwise every machine looks like the proxy). The IP is turned into a key with HMAC under `NGANTOR_HERMES_SECRET`, so it cannot be recovered without the secret, and only the first 4 characters of that key are shown (`Hermes · ip-3fa2`). The IP itself is never stored. A machine whose IP changes shows up as a new character, and the old one leaves after 30 minutes without events; set `?host=` to avoid that.
 
@@ -51,4 +61,4 @@ The profile and host names are shown only in labels ("Hermes · srv1/work"). The
 - One character per profile, not per session. If one profile serves several chats (a Telegram gateway, for example), activity from another session replaces this session's "menunggu kamu" on the same character, even though the first request is still open.
 - A waiting character stays up to 24 hours, so a slow `clarify` or approval does not walk home. Other characters leave after 30 minutes without events.
 
-Without `NGANTOR_HERMES_SECRET` (or with one shorter than 32 characters) the hub answers `503 hermes_disabled`.
+Without `NGANTOR_HERMES_SECRET` (or with one shorter than 32 characters) the shared-secret URL answers `503 hermes_disabled`. Machines added from the page keep working. An unknown or revoked `?machine=` answers `401`.

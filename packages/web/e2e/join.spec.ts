@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { E2E_PASSWORD, E2E_USER } from "./constants";
 
@@ -81,4 +82,55 @@ test("join - the admin adds a machine and revokes it", async ({ page, request },
   await expect(page.locator(".tag", { hasText: machine })).toBeVisible();
   await page.getByRole("button", { name: `${E2E_USER} (keluar)` }).click();
   await expect(page.locator("#auth button")).toHaveText("Masuk");
+});
+
+test("join - the admin adds a Hermes machine with its own secret", async ({
+  page,
+  request,
+}, info) => {
+  const machine = `srv-${Date.now().toString(36)}`;
+  await page.goto("/");
+  await page.getByRole("button", { name: "Gabung" }).click();
+  await dialog(page).getByRole("button", { name: "Hermes" }).click();
+  await dialog(page).getByRole("button", { name: "Masuk sebagai admin" }).click();
+  await page.getByLabel("Nama pengguna").fill(E2E_USER);
+  await page.getByLabel("Kata sandi").fill(E2E_PASSWORD);
+  await dialog(page).getByRole("button", { name: "Masuk" }).click();
+
+  // Back on the tab the admin came from.
+  await expect(dialog(page).getByRole("button", { name: "Buat secret" })).toBeVisible();
+  await page.locator("#join-host").fill(machine);
+  await dialog(page).getByRole("button", { name: "Buat secret" }).click();
+  const line = dialog(page).locator("[data-snippet=secret] code");
+  await expect(line).toContainText("ngt_hermes_");
+  const secret = ((await line.textContent()) ?? "").split("=")[1] ?? "";
+  const config = (await dialog(page).locator("[data-snippet=hermes] code").textContent()) ?? "";
+  const url = /url: (\S+)/.exec(config)?.[1] ?? "";
+  expect(url).toContain("/ingest/hermes?machine=");
+  await page.screenshot({ path: info.outputPath("join-hermes-admin.png") });
+  const overflow = await dialog(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  const deliver = async () => {
+    const body = JSON.stringify({
+      hook_event_name: "pre_llm_call",
+      timestamp: new Date().toISOString(),
+      profile: "default",
+      cwd: "/srv/app",
+    });
+    const mac = createHmac("sha256", secret).update(body).digest("hex");
+    const res = await request.post(url, {
+      headers: { "content-type": "application/json", "x-hermes-signature-256": `sha256=${mac}` },
+      data: Buffer.from(body),
+    });
+    return res.status();
+  };
+  expect(await deliver()).toBe(202);
+  const row = dialog(page).locator(".machines li").filter({ hasText: machine });
+  await row.getByRole("button", { name: "Cabut" }).click();
+  await row.getByRole("button", { name: "Yakin cabut?" }).click();
+  await expect(row).toHaveCount(0);
+  expect(await deliver()).toBe(401);
+  await dialog(page).getByRole("button", { name: "Tutup" }).click();
+  await expect(page.locator(".tag", { hasText: machine })).toBeVisible();
 });

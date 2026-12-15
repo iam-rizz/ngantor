@@ -350,7 +350,7 @@ describe("OfficeCore machine tokens", () => {
     await core.load();
     const added = await core.addToken("laptop", hash(1));
     const id = hash(1).slice(0, 12);
-    const info = { id, name: "laptop", createdAt: new Date(T0).toISOString() };
+    const info = { id, name: "laptop", kind: "claude-code", createdAt: new Date(T0).toISOString() };
     expect(added).toEqual({ ok: true, token: info });
     expect(await core.listTokens()).toEqual([info]);
 
@@ -376,6 +376,32 @@ describe("OfficeCore machine tokens", () => {
     expect(results.map((r) => r.ok)).toEqual([true, false, true]);
     expect(results[1]).toEqual({ ok: false, error: "name_taken" });
     expect((await core.listTokens()).map((t) => t.name)).toEqual(["Laptop", "server"]);
+  });
+
+  it("keeps Hermes secrets apart from bearer tokens and allows one name per kind", async () => {
+    const { core, connect } = setup();
+    await core.load();
+    expect((await core.addToken("srv1", hash(1))).ok).toBe(true);
+    expect(await core.addToken("srv1", hash(2), "hermes-secret-marker")).toEqual({
+      ok: true,
+      token: {
+        id: hash(2).slice(0, 12),
+        name: "srv1",
+        kind: "hermes",
+        createdAt: new Date(T0).toISOString(),
+      },
+    });
+    expect((await core.addToken("srv1", hash(3), "x")).ok).toBe(false);
+    expect(await core.hasToken(hash(2))).toBe(false);
+    expect(await core.hermesMachine(hash(2).slice(0, 12))).toEqual({
+      name: "srv1",
+      secret: "hermes-secret-marker",
+    });
+    expect(await core.hermesMachine(hash(1).slice(0, 12))).toBeNull();
+    expect(JSON.stringify(await core.listTokens())).not.toContain("hermes-secret-marker");
+    expect(connect("detail", T0 + 60_000).frames.join("")).not.toContain("hermes-secret-marker");
+    await core.revokeToken(hash(2).slice(0, 12));
+    expect(await core.hermesMachine(hash(2).slice(0, 12))).toBeNull();
   });
 
   it("stops at the limit", async () => {

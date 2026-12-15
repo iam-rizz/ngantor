@@ -59,9 +59,9 @@ The hub runs in one of two places:
 
    Replace `YOUR_NAME` with your user name (1 to 256 characters; the password may be 12 to 256). Run each `secret put` and paste the matching value printed by the script. Without these secrets the public office still works and login stays disabled. Login is refused over plain http except on `localhost`, `127.0.0.1` and `[::1]` (403 `https_required`); on a VPS, the TLS-terminating proxy must forward the original https scheme and be listed in `NGANTOR_TRUSTED_PROXIES` (see [docs/deploy-vps.md](docs/deploy-vps.md)).
 
-5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. Set `NGANTOR_HERMES_SECRET` on the hub and follow [adapters/hermes/README.md](adapters/hermes/README.md).
+5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. With login set up, press **Gabung**, choose **Hermes** and create a secret for the machine. Without login, set `NGANTOR_HERMES_SECRET` on the hub. Both ways are in [adapters/hermes/README.md](adapters/hermes/README.md).
 
-**Adding more machines.** The **Gabung** button in the header shows everyone how to connect Claude Code or Hermes to this hub. After signing in, the admin can also create a token per machine there, see the list, and revoke a token. Revoking takes effect on that machine's next event. Tokens in `NGANTOR_TOKEN_HASHES` keep working and can only be removed there.
+**Adding more machines.** The **Gabung** button in the header shows everyone how to connect Claude Code or Hermes to this hub. After signing in, the admin can also create a token (Claude Code) or a secret (Hermes) per machine there, see the list, and revoke a machine. Revoking takes effect on that machine's next event. Tokens in `NGANTOR_TOKEN_HASHES` keep working and can only be removed there.
 
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 

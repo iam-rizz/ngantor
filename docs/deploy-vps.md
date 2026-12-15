@@ -144,7 +144,9 @@ npx @ngantor/claude-code install --url https://hub.example.com --token ngt_live_
 
 ## 7. Hermes webhook (optional)
 
-Append a random secret of at least 32 characters to `.env` and apply it:
+With login set up, the easy way is the page: press **Gabung**, choose **Hermes** and create a secret for each machine. Nothing in `.env` changes.
+
+The other way is one secret shared by all machines. Append a random secret of at least 32 characters to `.env` and apply it:
 
 ```sh
 printf 'NGANTOR_HERMES_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
@@ -161,7 +163,7 @@ Without `?host=`, the hub tells machines apart by their IP, which is only the re
 
 ## 8. Backup
 
-The whole state is one SQLite file. Either stop the hub and copy it out (the hub folds its write-ahead log into the file when it stops):
+The whole state is one SQLite file. If you created Hermes machines on the page, it contains their secrets in readable form, because the hub needs them to check signatures. Keep backups private; someone with a copy could send fake Hermes events until you revoke those machines. Either stop the hub and copy it out (the hub folds its write-ahead log into the file when it stops):
 
 ```sh
 docker compose stop ngantor

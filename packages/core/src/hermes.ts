@@ -12,6 +12,8 @@ export const HERMES_MIN_SECRET_CHARS = 32;
 
 const FIELD_MAX = 64;
 const SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
+// Cheap filter before a secret is looked up or a body is read.
+export const isHermesSignature = (h: string | null): boolean => h !== null && SIGNATURE_RE.test(h);
 const INPUT_KINDS = ["sudo", "clarify", "approval"];
 const DEFAULT_PROFILE = "default";
 const AGENT_ID_PREFIX = "hermes:";

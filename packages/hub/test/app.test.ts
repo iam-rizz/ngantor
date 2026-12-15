@@ -41,8 +41,9 @@ function harness(client: ClientInfo = { ip: "203.0.113.5", secure: true, loopbac
     loginSucceeded: [] as string[],
     upgrade: [] as WsChannel[],
     hasToken: [] as string[],
+    hermesMachine: [] as string[],
   };
-  const machines = new Map<string, TokenInfo & { hash: string }>();
+  const machines = new Map<string, TokenInfo & { hash: string; secret?: string }>();
   const office: OfficePort = {
     ingest: async (ev, credId) => {
       calls.ingest.push({ ev, credId });
@@ -59,12 +60,23 @@ function harness(client: ClientInfo = { ip: "203.0.113.5", secure: true, loopbac
       calls.hasToken.push(hash);
       return [...machines.values()].some((m) => m.hash === hash);
     },
-    listTokens: async () => [...machines.values()].map(({ hash: _hash, ...info }) => info),
-    addToken: async (name, hash) => {
+    listTokens: async () =>
+      [...machines.values()].map(({ hash: _hash, secret: _secret, ...info }) => info),
+    hermesMachine: async (id) => {
+      calls.hermesMachine.push(id);
+      const m = machines.get(id);
+      return m?.secret ? { name: m.name, secret: m.secret } : null;
+    },
+    addToken: async (name, hash, secret) => {
       if (name === "taken") return { ok: false, error: "name_taken" };
       if (name === "full") return { ok: false, error: "token_limit" };
-      const token = { id: hash.slice(0, 12), name, createdAt: "2026-12-15T00:00:00.000Z" };
-      machines.set(token.id, { ...token, hash });
+      const token = {
+        id: hash.slice(0, 12),
+        name,
+        kind: secret ? ("hermes" as const) : ("claude-code" as const),
+        createdAt: "2026-12-15T00:00:00.000Z",
+      };
+      machines.set(token.id, { ...token, hash, ...(secret ? { secret } : {}) });
       return { ok: true, token };
     },
     revokeToken: async (id) => machines.delete(id),
@@ -287,7 +299,14 @@ describe("machine tokens", () => {
     expect(listed.headers.get("cache-control")).toBe("no-store");
     const text = await listed.text();
     expect(JSON.parse(text)).toEqual({
-      tokens: [{ id: body.id, name: "laptop", createdAt: "2026-12-15T00:00:00.000Z" }],
+      tokens: [
+        {
+          id: body.id,
+          name: "laptop",
+          kind: "claude-code",
+          createdAt: "2026-12-15T00:00:00.000Z",
+        },
+      ],
       envTokens: 0,
     });
     expect(text).not.toContain(await sha256Hex(body.token));
@@ -406,6 +425,103 @@ describe("machine tokens", () => {
     expect(await code(harness(), evil, env)).toEqual({ error: "bad_origin" });
     const { origin: _origin, ...sameSite } = evil;
     expect(await code(harness(), sameSite, env)).toEqual({ error: "unauthorized" });
+  });
+
+  describe("for Hermes", () => {
+    const hook = (secret: string, over: Record<string, unknown> = {}) => {
+      const body = JSON.stringify({
+        hook_event_name: "pre_llm_call",
+        timestamp: new Date().toISOString(),
+        profile: "default",
+        cwd: "/srv/ngantor",
+        ...over,
+      });
+      const mac = createHmac("sha256", secret).update(body).digest("hex");
+      return { method: "POST", headers: { "x-hermes-signature-256": `sha256=${mac}` }, body };
+    };
+    const create = async (app: ReturnType<typeof harness>["app"], name = "srv1") => {
+      const res = await app.request(TOKENS, await post({ name, kind: "hermes" }), env);
+      expect(res.status).toBe(201);
+      return (await res.json()) as { id: string; token: string; kind: string };
+    };
+    const url = (query: string) => `${ORIGIN}/ingest/hermes?${query}`;
+
+    it("creates a secret that signs events until it is revoked, even without the shared one", async () => {
+      const { app, calls } = harness();
+      const { id, token, kind } = await create(app);
+      expect(kind).toBe("hermes");
+      expect(token).toMatch(/^ngt_hermes_[A-Za-z0-9_-]{43}$/);
+      const { NGANTOR_HERMES_SECRET: _shared, ...noShared } = env;
+
+      // The registered name wins over ?host=, so a machine cannot pose as another.
+      const ok = await app.request(url(`machine=${id}&host=other`), hook(token), noShared);
+      expect(ok.status).toBe(202);
+      expect(calls.ingest[0]?.credId).toBe(id);
+      expect(calls.ingest[0]?.ev.label.name).toBe("Hermes · srv1");
+
+      const listed = await app.request(TOKENS, { headers: { cookie: await cookie() } }, env);
+      const text = await listed.text();
+      expect(text).toContain('"kind":"hermes"');
+      expect(text).not.toContain(token);
+
+      await app.request(REVOKE, await post({ id }), env);
+      expect((await app.request(url(`machine=${id}`), hook(token), noShared)).status).toBe(401);
+    });
+
+    it("never mixes the shared secret, other machines and Claude tokens", async () => {
+      const { app, calls } = harness();
+      const a = await create(app, "srv1");
+      const b = await create(app, "srv2");
+      const claude = (await (
+        await app.request(TOKENS, await post({ name: "laptop" }), env)
+      ).json()) as { id: string; token: string };
+      const tries: [string, string][] = [
+        [`machine=${a.id}`, b.token],
+        [`machine=${a.id}`, HERMES_SECRET],
+        [`machine=${claude.id}`, claude.token],
+        ["host=srv1", a.token],
+      ];
+      for (const [query, secret] of tries) {
+        expect([query, (await app.request(url(query), hook(secret), env)).status]).toEqual([
+          query,
+          401,
+        ]);
+      }
+      const bearer = await app.request(`${ORIGIN}/ingest/claude-code`, send(a.token), env);
+      expect(bearer.status).toBe(401);
+      expect(calls.ingest).toEqual([]);
+    });
+
+    it("does not ask the office about malformed ids or unsigned requests", async () => {
+      const { app, calls } = harness();
+      for (const id of ["", "abc", "A".repeat(12), "a".repeat(13), "../../state"]) {
+        const res = await app.request(
+          url(`machine=${encodeURIComponent(id)}`),
+          hook(HERMES_SECRET),
+          env,
+        );
+        expect([id, res.status]).toEqual([id, 401]);
+      }
+      const unsigned = await app.request(
+        url("machine=abcdefabcdef"),
+        { method: "POST", body: "{}" },
+        env,
+      );
+      expect(unsigned.status).toBe(401);
+      expect(calls.hermesMachine).toEqual([]);
+    });
+
+    it("refuses names Hermes URLs cannot carry and unknown kinds", async () => {
+      const { app } = harness();
+      for (const body of [
+        { name: "Srv 1", kind: "hermes" },
+        { name: "a".repeat(25), kind: "hermes" },
+        { name: "srv1", kind: "cron" },
+        { name: "srv1", kind: 7 },
+      ]) {
+        expect((await app.request(TOKENS, await post(body), env)).status).toBe(400);
+      }
+    });
   });
 
   it("maps office refusals to 409", async () => {

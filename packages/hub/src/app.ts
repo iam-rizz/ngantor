@@ -1,11 +1,13 @@
 import {
   bearerToken,
   clearSessionCookie,
+  generateHermesSecret,
   generateToken,
   HERMES_MIN_SECRET_CHARS,
   type HermesOrigin,
   hermesIpKey,
   isHermesHost,
+  isHermesSignature,
   isTokenShape,
   MAX_CREDENTIAL_CHARS,
   MIN_SESSION_SECRET_CHARS,
@@ -29,7 +31,15 @@ import {
 import { Hono } from "hono";
 import type { LoginLock } from "./office";
 import type { ClientInfo } from "./proxy";
-import { type AddTokenResult, machineName, TOKEN_ID_CHARS, type TokenInfo } from "./tokens";
+import {
+  type AddTokenResult,
+  type HermesMachine,
+  isTokenId,
+  isTokenKind,
+  machineName,
+  TOKEN_ID_CHARS,
+  type TokenInfo,
+} from "./tokens";
 
 export const MAX_BODY_BYTES = 8192;
 // Hermes sends each hook's full kwargs, so pre_llm_call carries the whole conversation.
@@ -56,7 +66,9 @@ export interface OfficePort {
   loginSucceeded(ip: string): Promise<void>;
   hasToken(hash: string): Promise<boolean>;
   listTokens(): Promise<TokenInfo[]>;
-  addToken(name: string, hash: string): Promise<AddTokenResult>;
+  // With a secret the machine is a Hermes one.
+  addToken(name: string, hash: string, secret?: string): Promise<AddTokenResult>;
+  hermesMachine(id: string): Promise<HermesMachine | null>;
   revokeToken(id: string): Promise<boolean>;
 }
 
@@ -216,10 +228,15 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
   app.post("/auth/tokens", async (c) => {
     const body = await readJsonObject(c.req.raw, MAX_TOKEN_BODY_BYTES);
     if (body instanceof Response) return body;
+    const kind = body.kind ?? "claude-code";
     const name = machineName(body.name);
-    if (name === null) return fail("invalid", 400);
-    const token = generateToken();
-    const added = await deps.office(c.env).addToken(name, await sha256Hex(token));
+    if (name === null || !isTokenKind(kind)) return fail("invalid", 400);
+    const hermes = kind === "hermes";
+    // The name becomes the machine part of the Hermes label and id, like ?host= does.
+    if (hermes && !isHermesHost(name)) return fail("invalid", 400);
+    const token = hermes ? generateHermesSecret() : generateToken();
+    const hash = await sha256Hex(token);
+    const added = await deps.office(c.env).addToken(name, hash, hermes ? token : undefined);
     if (!added.ok) return fail(added.error, 409);
     return c.json({ ...added.token, token }, 201);
   });
@@ -271,11 +288,20 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
   }
 
   app.post("/ingest/hermes", async (c) => {
-    const secret = c.env.NGANTOR_HERMES_SECRET;
+    const params = new URL(c.req.url).searchParams;
+    const signature = c.req.header(HERMES_SIGNATURE_HEADER) ?? null;
+    // A machine made on the page has its own secret; every other delivery uses the shared one.
+    const machineId = params.get("machine");
+    let machine: HermesMachine | null = null;
+    if (machineId !== null) {
+      if (!isTokenId(machineId) || !isHermesSignature(signature)) return fail("unauthorized", 401);
+      machine = await deps.office(c.env).hermesMachine(machineId);
+      if (!machine) return fail("unauthorized", 401);
+    }
+    const secret = machine?.secret ?? c.env.NGANTOR_HERMES_SECRET;
     if (!secret || secret.length < HERMES_MIN_SECRET_CHARS) return fail("hermes_disabled", 503);
     const bytes = await readCappedBytes(c.req.raw, HERMES_MAX_BODY_BYTES);
     if (bytes === null) return fail("too_large", 413);
-    const signature = c.req.header(HERMES_SIGNATURE_HEADER) ?? null;
     if (!(await verifyHermesSignature(bytes, signature, secret))) return fail("unauthorized", 401);
 
     // The signature covers bytes, so a non-UTF-8 body is signed but still unparseable.
@@ -287,7 +313,7 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
     }
     // Hermes sends no machine name, so the hook URL may carry one; otherwise a keyed hash of the
     // sender IP keeps two machines with the same profile apart without storing the IP.
-    const host = new URL(c.req.url).searchParams.get("host");
+    const host = machine?.name ?? params.get("host");
     if (host !== null && !isHermesHost(host)) return fail("invalid_host", 400);
     const { ip } = deps.client(c.req.raw, c.env);
     const origin: HermesOrigin | undefined =
@@ -298,7 +324,7 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
 
     const parsed = parseEvent(mapped.event, new Date());
     if (!parsed.ok) return fail(parsed.error, 400);
-    const result = await deps.office(c.env).ingest(parsed.event, HERMES_SOURCE_ID);
+    const result = await deps.office(c.env).ingest(parsed.event, machineId ?? HERMES_SOURCE_ID);
     if (result === "rate_limited") return fail("rate_limited", 429);
     return c.json({ ok: true }, 202);
   });

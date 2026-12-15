@@ -3,6 +3,7 @@ import type { NgantorEvent, OfficeState } from "@ngantor/core";
 import {
   type AddTokenResult,
   type Channel,
+  type HermesMachine,
   type HubSocket,
   type LoginLock,
   OfficeCore,
@@ -127,12 +128,16 @@ export class Office extends DurableObject<Env> {
     return this.core.hasToken(hash);
   }
 
+  hermesMachine(id: string): Promise<HermesMachine | null> {
+    return this.core.hermesMachine(id);
+  }
+
   listTokens(): Promise<TokenInfo[]> {
     return this.core.listTokens();
   }
 
-  addToken(name: string, hash: string): Promise<AddTokenResult> {
-    return this.core.addToken(name, hash);
+  addToken(name: string, hash: string, secret?: string): Promise<AddTokenResult> {
+    return this.core.addToken(name, hash, secret);
   }
 
   revokeToken(id: string): Promise<boolean> {

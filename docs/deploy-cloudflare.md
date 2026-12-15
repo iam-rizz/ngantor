@@ -130,7 +130,11 @@ This removes the Ngantor entries from your Claude Code settings. `~/.ngantor/hoo
 
 ## 8. Hermes webhook (optional)
 
-Hermes sends events with its outbound webhooks to `/ingest/hermes`. It cannot send an `Authorization` header, so the hub authenticates the request with an HMAC-SHA256 signature in `X-Hermes-Signature-256`, computed over the raw body with a shared secret.
+Hermes sends events with its outbound webhooks to `/ingest/hermes`. It cannot send an `Authorization` header, so the hub authenticates the request with an HMAC-SHA256 signature in `X-Hermes-Signature-256`, computed over the raw body.
+
+With login set up (section 5), press **Gabung**, choose **Hermes** and create a secret for each machine; nothing has to be set on the server. An HMAC can only be checked with the secret itself, so the hub stores these secrets as they are, not as hashes. They are never sent to a client again after creation.
+
+The other way is one secret shared by all machines:
 
 ```sh
 openssl rand -hex 32
