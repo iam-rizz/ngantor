@@ -89,9 +89,27 @@ function formatV4(n: bigint): string {
   return [24n, 16n, 8n, 0n].map((shift) => Number((n >> shift) & 0xffn)).join(".");
 }
 
-function canonical(raw: string, a: Addr): string {
-  return a.v === 4 && raw.includes(":") ? formatV4(a.n) : raw.trim();
+// RFC 5952: lower case, no leading zeros, the first longest run of two or more zero groups as "::".
+function formatV6(n: bigint): string {
+  const groups = Array.from({ length: 8 }, (_, i) => Number((n >> BigInt(112 - 16 * i)) & 0xffffn));
+  let start = -1;
+  let length = 1;
+  for (let i = 0; i < groups.length; i++) {
+    let end = i;
+    while (groups[end] === 0) end++;
+    if (end - i > length) {
+      start = i;
+      length = end - i;
+    }
+    if (end > i) i = end;
+  }
+  const hex = (part: number[]) => part.map((g) => g.toString(16)).join(":");
+  if (start === -1) return hex(groups);
+  return `${hex(groups.slice(0, start))}::${hex(groups.slice(start + length))}`;
 }
+
+// The address is a key (login lock, Hermes origin), so each client needs exactly one spelling.
+const canonical = (a: Addr): string => (a.v === 4 ? formatV4(a.n) : formatV6(a.n));
 
 function parseRange(entry: string): Range | null {
   const slash = entry.indexOf("/");
@@ -151,11 +169,11 @@ function clientFromForwarded(peer: string, headers: Headers, proxies: TrustedPro
     const raw = entries[i] as string;
     const a = parseAddr(raw);
     if (!a) return peer;
-    if (!inRanges(a, proxies)) return canonical(raw, a);
+    if (!inRanges(a, proxies)) return canonical(a);
   }
   const first = entries[0] as string;
   const a = parseAddr(first);
-  return a ? canonical(first, a) : peer;
+  return a ? canonical(a) : peer;
 }
 
 export function resolveClient(
@@ -165,7 +183,7 @@ export function resolveClient(
 ): ClientInfo & { untrustedProxy: boolean } {
   if (peer === null) return { ip: null, secure: false, loopback: false, untrustedProxy: false };
   const peerAddr = parseAddr(peer);
-  const peerIp = peerAddr ? canonical(peer, peerAddr) : peer;
+  const peerIp = peerAddr ? canonical(peerAddr) : peer;
   const trusted = peerAddr !== null && inRanges(peerAddr, proxies);
 
   if (!trusted) {

@@ -17,7 +17,7 @@ It is open source (MIT) and self-hostable. Version 0.2 ships a Cloudflare hub (W
 
 ## Quick start
 
-These steps use the repository checkout. Package names below are what the packages will be called once published.
+These steps use the repository checkout.
 
 The hub runs in one of two places:
 
@@ -28,11 +28,10 @@ The hub runs in one of two places:
 
    ```sh
    npm ci
-   npm run build -w packages/web
-   npx wrangler deploy -c apps/cloudflare/wrangler.jsonc
+   npm run deploy:cloudflare
    ```
 
-2. **Create a token.** The script prints the token (shown once) and its SHA-256 hash. The hub stores only the hash, in the `NGANTOR_TOKEN_HASHES` secret. The script runs on [Bun](https://bun.sh), so install Bun first.
+2. **Create a token.** If you set up login (step 4) first, skip this step and create tokens on the page: press **Gabung**, name the machine and copy the install command. Otherwise use the script. It prints the token (shown once) and its SHA-256 hash. The hub stores only the hash, in the `NGANTOR_TOKEN_HASHES` secret. The script runs on [Bun](https://bun.sh), so install Bun first.
 
    ```sh
    npm run token -w apps/cloudflare
@@ -49,7 +48,7 @@ The hub runs in one of two places:
 
    To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.
 
-4. **Set up login** (optional, needed to see detail). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. The script needs [Bun](https://bun.sh), like the token script.
+4. **Set up login** (optional, needed to see detail and to manage machines on the page). The script reads the password from stdin (at least 12 characters), hashes it with PBKDF2-SHA256, and prints three secrets for you to set on the hub. The script needs [Bun](https://bun.sh), like the token script.
 
    ```sh
    read -rs P && printf %s "$P" | npm run -s login-secrets -w apps/cloudflare -- --user YOUR_NAME
@@ -62,6 +61,8 @@ The hub runs in one of two places:
 
 5. **Hermes** (optional). Hermes can send events through its outbound webhooks, with no code running on the Hermes machine. Set `NGANTOR_HERMES_SECRET` on the hub and follow [adapters/hermes/README.md](adapters/hermes/README.md).
 
+**Adding more machines.** The **Gabung** button in the header shows everyone how to connect Claude Code or Hermes to this hub. After signing in, the admin can also create a token per machine there, see the list, and revoke a token. Revoking takes effect on that machine's next event. Tokens in `NGANTOR_TOKEN_HASHES` keep working and can only be removed there.
+
 Open the hub URL, start a Claude Code session, and the agent walks in. The hook has a 1 second timeout, never queues, and always exits 0, so it cannot slow down or break your agent.
 
 ## Configuration
@@ -69,7 +70,7 @@ Open the hub URL, start a Claude Code session, and the agent walks in. The hook 
 | Setting                        | Where                                                                              | Values                                                           | Default   |
 | ------------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- |
 | `NGANTOR_DETAIL`               | adapter env var, or `detail` in `~/.ngantor/config.json`, or `--detail` at install | `none`, `basic`, `full`                                          | `basic`   |
-| `NGANTOR_PUBLIC_LABELS`        | hub var in `wrangler.jsonc`                                                        | `project` (show project name), `generic` (hide it)               | `project` |
+| `NGANTOR_PUBLIC_LABELS`        | hub var, set with `--var` or in the dashboard                                      | `project` (show project name), `generic` (hide it)               | `project` |
 | `NGANTOR_TOKEN_HASHES`         | hub secret                                                                         | comma-separated SHA-256 hex hashes                               | none      |
 | `NGANTOR_ADMIN_USER`           | hub secret                                                                         | the admin user name                                              | none      |
 | `NGANTOR_ADMIN_PASSWORD_HASH`  | hub secret                                                                         | `pbkdf2-sha256$<iterations>$<salt>$<hash>`, from `login-secrets` | none      |

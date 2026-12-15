@@ -21,6 +21,8 @@ import { openStore } from "./store";
 
 const DB_FILE = "ngantor.sqlite";
 const HOSTNAME = "0.0.0.0";
+// Docker kills a container 10 seconds after SIGTERM; stalled requests are cut well before that.
+const STOP_GRACE_MS = 5_000;
 // Clients only ever send "ping"; Bun closes a socket that sends more with 1009.
 const MAX_WS_MESSAGE_BYTES = 1024;
 // Bun refuses larger bodies itself with a bare 413 before the app sees them. Kept at Cloudflare's
@@ -123,7 +125,11 @@ export async function startServer(config: NodeConfig): Promise<RunningHub> {
       stopping ??= (async () => {
         const done = running.stop();
         sockets.closeAll(WS_CLOSE_GOING_AWAY);
-        await done;
+        const grace = Bun.sleep(STOP_GRACE_MS).then(() => "expired" as const);
+        if ((await Promise.race([done, grace])) === "expired") {
+          console.error("ngantor: requests still open after the grace period, closing them");
+          await running.stop(true);
+        }
         await scheduler.set(null);
         store.close();
       })();

@@ -10,24 +10,27 @@ The hub is one Worker plus one Durable Object (`Office`). The same Worker serves
 npx wrangler login
 ```
 
-## 2. Build the web client
-
-The Worker serves `packages/web/dist`, so build it before every deploy.
+## 2. Install dependencies
 
 ```sh
 npm ci
-npm run build -w packages/web
 ```
 
 ## 3. Deploy
 
 ```sh
-npx wrangler deploy -c apps/cloudflare/wrangler.jsonc
+npm run deploy:cloudflare
 ```
+
+This builds the web client and runs `wrangler deploy -c apps/cloudflare/wrangler.jsonc`. Use it for every later deploy too.
 
 Wrangler prints the `*.workers.dev` URL. The first deploy also runs the `v1` migration that creates the `Office` Durable Object (SQLite-backed).
 
 ## 4. Create and register a token
+
+The easy way needs login (section 5): open the hub, press **Gabung**, sign in, name the machine and copy the install command. The hub stores the hash of that token, and the same dialog lists and revokes machines (up to 50). Skip to section 5 if that is what you want.
+
+Without login, create the token in a terminal:
 
 ```sh
 npm run token -w apps/cloudflare
@@ -46,7 +49,7 @@ When adding a token, append the new hash to the existing value, since `secret pu
 
 ### Revoking a token
 
-Remove its hash from the list and run `secret put` again with the shortened value. Requests with that token get 401 right away. There is no other state to clean up.
+For a token made on the page, press **Cabut** next to the machine. For a token in `NGANTOR_TOKEN_HASHES`, remove its hash from the list and run `secret put` again with the shortened value. Requests with that token get 401 right away. There is no other state to clean up.
 
 ## 5. Login
 
@@ -94,10 +97,18 @@ The hash uses 20000 iterations, chosen to stay inside the Workers free tier CPU 
 
 | Name | Kind | Values | Default |
 |---|---|---|---|
-| `NGANTOR_PUBLIC_LABELS` | var (`wrangler.jsonc`) | `project` shows the project name, `generic` hides it | `project` |
+| `NGANTOR_PUBLIC_LABELS` | var | `project` shows the project name, `generic` hides it | `project` |
 | `NGANTOR_TOKEN_HASHES` | secret | comma-separated SHA-256 hex | none |
 | `NGANTOR_ADMIN_USER`, `NGANTOR_ADMIN_PASSWORD_HASH`, `NGANTOR_SESSION_SECRET` | secrets | see section 5 | none |
 | `NGANTOR_HERMES_SECRET` | secret | at least 32 characters, see section 8 | none |
+
+To hide project names from the public page, deploy once with the variable set:
+
+```sh
+npm run deploy:cloudflare -- --var NGANTOR_PUBLIC_LABELS:generic
+```
+
+`keep_vars` in `wrangler.jsonc` keeps the value on later deploys, so you do not have to repeat it. It can take a minute before the running office picks it up. To show names again, deploy with `--var NGANTOR_PUBLIC_LABELS:project`.
 
 On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`) controls how much `detail` the hook sends. `none` sends no detail. The public view never shows detail regardless of this setting; only signed-in viewers see it.
 

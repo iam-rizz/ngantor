@@ -1,6 +1,7 @@
 import "./style.css";
 import { login, logout } from "./auth";
 import { connect, defaultWsUrl } from "./client";
+import { type JoinModal, openJoinModal } from "./join";
 import { openLoginModal, renderAuthControl } from "./login";
 import { fetchOfficeMap, type OfficeMap } from "./map";
 import { renderPanel } from "./panel";
@@ -9,6 +10,7 @@ import { runLogout } from "./session";
 import { setSelectColor, setShirtPalette } from "./sprites";
 import { Store } from "./store";
 import { applyTheme, DEFAULT_THEME, loadTheme } from "./theme";
+import { createToken, listTokens, revokeToken } from "./tokens";
 import { headerText, titleText, waitingCount } from "./waiting";
 
 const RECONNECT_TEXT = "Menyambung ulang…";
@@ -30,12 +32,14 @@ const authError = byId("auth-error");
 const live = byId("live");
 const count = byId("count");
 const auth = byId("auth");
+const join = byId("join");
 
 const store = new Store();
 let selected: string | null = null;
 let officeMap: OfficeMap | null = null;
 let office: Office | null = null;
 let officeName = DEFAULT_THEME.name;
+let joinModal: JoinModal | null = null;
 
 // The map error is permanent for this page load, so it sits in the page flow instead of the
 // floating banner, which is kept for the passing reconnect notice.
@@ -67,6 +71,7 @@ const render = () => {
     now: Date.now(),
   });
   renderAuthControl(auth, { mode: store.mode, user: store.user });
+  joinModal?.setMode(store.mode);
   const waiting = waitingCount(store.agents.values());
   count.textContent = headerText(store.agents.size, waiting);
   document.title = titleText(officeName, waiting);
@@ -128,18 +133,53 @@ const showAuthError = (text: string) => {
   authError.hidden = false;
 };
 
+const copyText = async (text: string): Promise<boolean> => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // navigator.clipboard is missing on plain http, and the user can refuse the permission.
+    return false;
+  }
+};
+
+const openLogin = (afterSuccess?: () => void) => {
+  openLoginModal(document, {
+    login,
+    onSuccess: () => {
+      clearAuthError();
+      switchSession();
+      afterSuccess?.();
+    },
+  });
+};
+
+const openJoin = () => {
+  const modal = openJoinModal(document, {
+    origin: location.origin,
+    officeName,
+    mode: store.mode,
+    listTokens: () => listTokens(),
+    createToken: (name) => createToken(name),
+    revokeToken: (id) => revokeToken(id),
+    copy: copyText,
+    // Back to the guide afterwards; it turns into the admin view when the session's snapshot lands.
+    onLogin: () =>
+      openLogin(() => {
+        // Closing the guide then returns to its own button, not to the sign-out button.
+        join.focus();
+        openJoin();
+      }),
+  });
+  if (modal) joinModal = modal;
+};
+
 let loggingOut = false;
 const onAction = async (e: Event) => {
   const target = e.target as Element;
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "login") {
-    openLoginModal(document, {
-      login,
-      onSuccess: () => {
-        clearAuthError();
-        switchSession();
-      },
-    });
+    openLogin();
   } else if (action === "logout" && !loggingOut) {
     loggingOut = true;
     try {
@@ -160,6 +200,7 @@ panel.addEventListener("click", (e) => {
   if (row?.dataset.id) select(row.dataset.id);
   else void onAction(e);
 });
+join.addEventListener("click", openJoin);
 auth.addEventListener("click", (e) => void onAction(e));
 
 store.subscribe(render);

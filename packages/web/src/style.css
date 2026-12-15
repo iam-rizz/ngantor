@@ -550,7 +550,8 @@ main {
   margin: 14px 0 6px;
 }
 
-.login input {
+.login input,
+.join input {
   width: 100%;
   min-height: 44px;
   font:
@@ -563,7 +564,8 @@ main {
   color: var(--ink);
 }
 
-.login input:focus-visible {
+.login input:focus-visible,
+.join input:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
   border-color: var(--accent);
@@ -583,6 +585,188 @@ main {
   margin-top: 8px;
   justify-content: flex-end;
   flex-wrap: wrap;
+}
+
+.join {
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 24px;
+  width: min(100%, 620px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.join [hidden] {
+  display: none;
+}
+
+.join-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.join h2 {
+  font: 700 26px / 1.1 var(--font-pixel);
+  margin: 8px 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.join h3 {
+  font: 700 17px / 1.2 var(--font-pixel);
+  margin: 0 0 8px;
+}
+
+.join p {
+  margin: 0 0 8px;
+}
+
+.join-intro,
+.join-hint {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.join-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 20px;
+}
+
+.join-tabs [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.steps {
+  margin: 0;
+  padding: 0 0 0 1.5em;
+  display: grid;
+  gap: 18px;
+}
+
+.steps li::marker {
+  font: 700 16px var(--font-pixel);
+  color: var(--accent);
+}
+
+.steps b {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.snippet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.snippet pre {
+  flex: 1 1 260px;
+  margin: 0;
+  font: 14px / 1.5 var(--font-pixel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.snippet code {
+  font: inherit;
+}
+
+.join label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.join input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.join-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+}
+
+.join-form label {
+  grid-column: 1 / -1;
+}
+
+.join-status {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.join .join-status {
+  margin: 8px 0 0;
+}
+
+.join-status:empty {
+  display: none;
+}
+
+.join-status.bad {
+  color: var(--bad);
+}
+
+.join-help,
+.join-machines {
+  margin-top: 20px;
+  border-top: 2px solid var(--panel2);
+  padding-top: 12px;
+}
+
+.join-help summary {
+  min-height: 44px;
+  align-content: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.join-help summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.machines {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.machines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.machine {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+
+.machine small {
+  display: block;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+/* The dialogs only take focus as a fallback; their controls show the ring. */
+[role="dialog"]:focus {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

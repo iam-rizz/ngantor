@@ -17,12 +17,21 @@ import {
   recordLoginFailure,
   type ServerMessage,
   tick,
+  timingSafeEqual,
   toActivityItem,
 } from "@ngantor/core";
 import type { Channel, HubSocket, KvStore, OfficeConfig, Scheduler, SocketSet } from "./ports";
+import {
+  type AddTokenResult,
+  type MachineToken,
+  planAddToken,
+  type TokenInfo,
+  tokenInfo,
+} from "./tokens";
 
 export const STATE_KEY = "state";
 export const LOGIN_FAILURES_KEY = "login-failures";
+export const MACHINE_TOKENS_KEY = "machine-tokens";
 export const EVENTS_PER_SECOND = 20;
 export const PING_FRAME = "ping";
 export const PONG_FRAME = "pong";
@@ -43,12 +52,14 @@ export interface OfficeDeps {
 export class OfficeCore {
   private office: OfficeState = emptyOffice();
   private loginFailures: LoginFailures = Object.create(null);
+  private tokens: readonly MachineToken[] = [];
   private readonly store: KvStore;
   private readonly scheduler: Scheduler;
   private readonly sockets: SocketSet;
   private readonly config: OfficeConfig;
   private readonly now: () => number;
   private readonly limiter: RateLimiter;
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: OfficeDeps) {
     this.store = deps.store;
@@ -74,6 +85,7 @@ export class OfficeCore {
     const stored = await this.store.get<LoginFailures>(LOGIN_FAILURES_KEY);
     // Rebuilt on a null-prototype object: the stored copy is plain and IP keys are attacker-influenced.
     this.loginFailures = Object.assign(Object.create(null), stored ?? {});
+    this.tokens = (await this.store.get<MachineToken[]>(MACHINE_TOKENS_KEY)) ?? [];
     await this.reschedule();
   }
 
@@ -94,6 +106,10 @@ export class OfficeCore {
 
   async ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited"> {
     if (!this.limiter.allow(credId)) return "rate_limited";
+    return this.exclusive(() => this.apply(ev));
+  }
+
+  private async apply(ev: NgantorEvent): Promise<"ok"> {
     const prev = this.office;
     const { state, changes } = applyEvent(prev, ev, this.now());
     if (changes.length > 0) await this.commit(state, changes);
@@ -109,26 +125,76 @@ export class OfficeCore {
 
   // Reserves the attempt as a failure in the same call that checks the lock, so parallel
   // requests cannot all pass before any of them is counted. Success clears it afterwards.
-  async checkLogin(ip: string): Promise<LoginLock> {
+  checkLogin(ip: string): Promise<LoginLock> {
+    return this.exclusive(() => this.reserveLogin(ip));
+  }
+
+  private async reserveLogin(ip: string): Promise<LoginLock> {
     const now = this.now();
     const lock = loginLocked(this.loginFailures, ip, now);
     if (lock.locked) return lock;
-    // Memory is updated before the await so a concurrent call sees the reservation.
     this.loginFailures = recordLoginFailure(this.loginFailures, ip, now);
     await this.store.put(LOGIN_FAILURES_KEY, this.loginFailures);
     return lock;
   }
 
-  async loginSucceeded(ip: string): Promise<void> {
-    if (!Object.hasOwn(this.loginFailures, ip)) return;
-    this.loginFailures = clearLoginFailures(this.loginFailures, ip);
-    await this.store.put(LOGIN_FAILURES_KEY, this.loginFailures);
+  loginSucceeded(ip: string): Promise<void> {
+    return this.exclusive(async () => {
+      if (!Object.hasOwn(this.loginFailures, ip)) return;
+      this.loginFailures = clearLoginFailures(this.loginFailures, ip);
+      await this.store.put(LOGIN_FAILURES_KEY, this.loginFailures);
+    });
   }
 
-  async alarm(): Promise<void> {
-    const { state, changes } = tick(this.office, this.now());
-    if (changes.length > 0) await this.commit(state, changes);
-    await this.reschedule();
+  alarm(): Promise<void> {
+    return this.exclusive(async () => {
+      const { state, changes } = tick(this.office, this.now());
+      if (changes.length > 0) await this.commit(state, changes);
+      await this.reschedule();
+    });
+  }
+
+  async hasToken(hash: string): Promise<boolean> {
+    let found = false;
+    for (const t of this.tokens) {
+      if (timingSafeEqual(hash, t.hash)) found = true;
+    }
+    return found;
+  }
+
+  async listTokens(): Promise<TokenInfo[]> {
+    return this.tokens.map(tokenInfo);
+  }
+
+  addToken(name: string, hash: string): Promise<AddTokenResult> {
+    return this.exclusive(async () => {
+      const plan = planAddToken(this.tokens, name, hash, this.now());
+      if (!plan.ok) return plan;
+      await this.saveTokens([...this.tokens, plan.token]);
+      return { ok: true, token: tokenInfo(plan.token) };
+    });
+  }
+
+  revokeToken(id: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const rest = this.tokens.filter((t) => t.id !== id);
+      if (rest.length === this.tokens.length) return false;
+      await this.saveTokens(rest);
+      return true;
+    });
+  }
+
+  private async saveTokens(tokens: readonly MachineToken[]): Promise<void> {
+    await this.store.put(MACHINE_TOKENS_KEY, tokens);
+    this.tokens = tokens;
+  }
+
+  // Every operation reads memory, awaits storage, then writes memory. One at a time, so two that
+  // arrive together cannot both start from the same state and drop each other's change.
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(operation);
+    this.queue = result.catch(() => {});
+    return result;
   }
 
   // Memory only changes after the put succeeds, so a failed write never leaks unsaved state to clients.

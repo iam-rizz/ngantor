@@ -136,7 +136,7 @@ Requests from inside the container itself (`127.0.0.1`, no proxy headers) may st
 curl -fsS https://hub.example.com/healthz     # {"ok":true}
 ```
 
-Open `https://hub.example.com/` in a browser, then install the Claude Code hook with your token:
+Open `https://hub.example.com/` in a browser, then install the Claude Code hook with your token. Once login works you can also press **Gabung** on the page to create a token per machine and copy the finished command:
 
 ```sh
 npx @ngantor/claude-code install --url https://hub.example.com --token ngt_live_...
