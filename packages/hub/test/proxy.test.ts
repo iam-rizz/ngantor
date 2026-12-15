@@ -138,6 +138,21 @@ describe("resolveClient", () => {
     );
   });
 
+  // One client must have one login lock and one Hermes key, however its address is written.
+  it.each([
+    ["2001:0DB8:0:0:0:0:0:1", "2001:db8::1"],
+    ["2001:db8::1", "2001:db8::1"],
+    ["2001:db8:0:1:1:1:1:1", "2001:db8:0:1:1:1:1:1"],
+    ["2001:0:0:1:0:0:0:1", "2001:0:0:1::1"],
+    ["2001:db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"],
+    ["0:0:0:0:0:0:0:1", "::1"],
+    ["fe80:0:0:0:0:0:0:0", "fe80::"],
+  ])("canonicalizes IPv6 %s to %s", (raw, want) => {
+    expect(resolveClient(raw, h(), proxies("")).ip).toBe(want);
+    const viaProxy = resolveClient("10.0.0.1", h({ "x-forwarded-for": raw }), proxies("10.0.0.1"));
+    expect(viaProxy.ip).toBe(want);
+  });
+
   it("returns a null ip for a missing peer", () => {
     expect(resolveClient(null, h(), proxies(""))).toMatchObject({ ip: null, loopback: false });
   });

@@ -177,6 +177,35 @@ describe("OfficeCore.ingest", () => {
     expect(connect("detail", T0 + 60_000).messages()[0]).toEqual(before);
   });
 
+  it("keeps both agents when two events arrive in the same turn", async () => {
+    const { store, core, connect } = setup();
+    await core.load();
+    await Promise.all([
+      core.ingest(event(T0, { agentId: "a1" }), "c"),
+      core.ingest(event(T0, { agentId: "a2" }), "c"),
+    ]);
+    const snap = connect("public").messages()[0];
+    const ids = snap?.type === "snapshot" ? snap.agents.map((a) => a.id).sort() : [];
+    expect(ids).toEqual(["a1", "a2"]);
+    expect(Object.keys((store.data.get(STATE_KEY) as OfficeState).agents).sort()).toEqual(ids);
+  });
+
+  it("keeps serving queued events after one write fails", async () => {
+    const { store, core } = setup();
+    await core.load();
+    const put = store.put.bind(store);
+    store.put = async () => {
+      store.put = put;
+      throw new Error("storage down");
+    };
+    const results = await Promise.allSettled([
+      core.ingest(event(T0, { agentId: "a1" }), "c"),
+      core.ingest(event(T0, { agentId: "a2" }), "c"),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+    expect(Object.keys(core.state.agents)).toEqual(["a2"]);
+  });
+
   it("rate-limits the 21st event in one second from the same credential", async () => {
     const { core } = setup();
     await core.load();

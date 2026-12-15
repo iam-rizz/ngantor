@@ -1,6 +1,7 @@
 import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { LOGIN_MAX_FAILURES, type NgantorEvent } from "@ngantor/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -374,6 +375,26 @@ describe("bun hub lifecycle", () => {
     );
     expect(await hub.stop("SIGTERM")).toBe(0);
     expect(await closed).toBe(1001);
+  });
+
+  it("does not wait past the grace period for a stalled request", async () => {
+    const hub = await startHub(BASE_ENV);
+    const { hostname, port } = new URL(hub.url);
+    const socket = connect(Number(port), hostname);
+    socket.on("error", () => {});
+    await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
+    // The promised body never arrives, so the request stays in flight.
+    socket.write(
+      "POST /ingest/claude-code HTTP/1.1\r\nHost: hub\r\nContent-Length: 100\r\n\r\nabc",
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    const started = Date.now();
+    const late = new Promise<string>((r) => setTimeout(() => r("still running"), 9_000));
+    const code = await Promise.race([hub.stop("SIGTERM"), late]);
+    if (code === "still running") await hub.stop("SIGKILL");
+    socket.destroy();
+    expect(code).toBe(0);
+    expect(Date.now() - started).toBeLessThan(9_000);
   });
 
   it("refuses an invalid NGANTOR_TRUSTED_PROXIES entry", async () => {
