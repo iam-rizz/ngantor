@@ -163,7 +163,7 @@ Without `?host=`, the hub tells machines apart by their IP, which is only the re
 
 ## 8. Backup
 
-The whole state is one SQLite file. If you created Hermes machines on the page, it contains their secrets in readable form, because the hub needs them to check signatures. Keep backups private; someone with a copy could send fake Hermes events until you revoke those machines. Either stop the hub and copy it out (the hub folds its write-ahead log into the file when it stops):
+The whole state is one SQLite file. If you created Hermes machines on the page, it contains their secrets in readable form, because the hub needs them to check signatures. Keep backups private; someone with a copy could send fake Hermes events until you revoke those machines. Restoring an older backup also brings back machines you revoked after it was made, so revoke them again. Either stop the hub and copy it out (the hub folds its write-ahead log into the file when it stops):
 
 ```sh
 docker compose stop ngantor

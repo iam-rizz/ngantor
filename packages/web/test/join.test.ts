@@ -415,6 +415,36 @@ describe("Hermes secrets", () => {
     expect(document.querySelector("#join-host")).toBeNull();
   });
 
+  it("drops the placeholder advice while a real secret is on screen", async () => {
+    const { modal } = open({ mode: "detail", tab: "hermes", createToken: created() });
+    await make("srv1");
+    modal?.setMode("public");
+    expect(text()).not.toContain("SECRET_DARI_ADMIN");
+    expect(text()).toContain("secret untuk srv1");
+    expect(button("Masuk sebagai admin")).toBeTruthy();
+  });
+
+  it("returns to the tab whose secret just arrived", async () => {
+    let finish: (r: Awaited<ReturnType<JoinDeps["createToken"]>>) => void = () => {};
+    open({
+      mode: "detail",
+      tab: "hermes",
+      createToken: () => new Promise((resolve) => (finish = resolve)),
+    });
+    await make("srv1");
+    button("Claude Code")?.click();
+    finish({ ok: true, token: SECRET, info: HERMES });
+    await flush();
+    expect(button("Hermes")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement?.closest("[data-snippet=secret]")).not.toBeNull();
+  });
+
+  it("tells machines on the shared secret to replace the old lines", () => {
+    open({ tab: "hermes" });
+    expect(text()).toContain("ganti baris NGANTOR_HERMES_SECRET yang lama");
+    expect(text()).toContain("ganti hook ngantor yang lama");
+  });
+
   it("offers login in the Hermes tab and tells the page which tab to reopen", () => {
     const { deps } = open();
     button("Hermes")?.click();

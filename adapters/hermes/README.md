@@ -4,9 +4,9 @@ Hermes sends signed outbound webhooks to your Ngantor hub. Nothing to install: i
 
 ## From the hub page (recommended)
 
-If login is set up on the hub, no server access is needed. Open the hub, press **Gabung**, choose **Hermes**, sign in, name the machine and press **Buat secret**. The page shows the line for `~/.hermes/.env` and the hook for `~/.hermes/config.yaml`, both filled in. Restart Hermes and check with `hermes hooks list`.
+If login is set up on the hub, no server access is needed. Open the hub, press **Gabung**, choose **Hermes**, sign in, name the machine and press **Buat secret**. The page shows the line for `~/.hermes/.env` and the hook for `~/.hermes/config.yaml`, both filled in. If the machine used the shared secret before, replace the old `NGANTOR_HERMES_SECRET` line and the old `ngantor` hook instead of adding a second one: a secret only works with the URL it was made for. Restart Hermes and check with `hermes hooks list`.
 
-Each machine gets its own secret and its own URL, `/ingest/hermes?machine=<id>`. The hub shows the secret once and uses the registered name as the machine name, whatever `?host=` says. Revoking the machine on the page stops its events at once and leaves the others alone.
+Each machine gets its own secret and its own URL, `/ingest/hermes?machine=<id>`. The hub shows the secret once and uses the registered name as the machine name, whatever `?host=` says. Revoking the machine on the page stops its events at once and leaves the others alone. It does not stop a machine that also knows the shared secret, so remove `NGANTOR_HERMES_SECRET` from the hub once every machine has its own.
 
 ## With one shared secret
 

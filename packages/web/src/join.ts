@@ -309,7 +309,11 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
     step("Dapatkan secret", hermesIssuer.area, hermesIssuer.status),
     step(
       "Simpan secret",
-      make("p", undefined, "Tambahkan ke ~/.hermes/.env di mesin itu:"),
+      make(
+        "p",
+        undefined,
+        "Tambahkan ke ~/.hermes/.env di mesin itu. Kalau sudah ada, ganti baris NGANTOR_HERMES_SECRET yang lama.",
+      ),
       secretLine.box,
     ),
     step(
@@ -317,7 +321,7 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       make(
         "p",
         undefined,
-        "Masukkan ke ~/.hermes/config.yaml. Kalau bagian hooks sudah ada, gabungkan isinya.",
+        "Masukkan ke ~/.hermes/config.yaml. Kalau bagian hooks sudah ada, gabungkan isinya dan ganti hook ngantor yang lama.",
       ),
       config.box,
     ),
@@ -469,8 +473,11 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
         deps.onLogin(issuer.kind);
       });
       // With a credential on screen, editing the host would break its pairing with the URL.
-      const fields = issuer.shown ? [] : (issuer.visitorFields?.() ?? []);
-      issuer.area.replaceChildren(make("p", undefined, issuer.visitorText), ...fields, login);
+      // The advice about placeholders would be wrong then too.
+      const guide = issuer.shown
+        ? []
+        : [make("p", undefined, issuer.visitorText), ...(issuer.visitorFields?.() ?? [])];
+      issuer.area.replaceChildren(...guide, login);
       if (!issuer.shown) issuer.clear();
     }
     machines.replaceChildren();
@@ -504,6 +511,8 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       creating = false;
       submit.disabled = false;
       if (!overlay.isConnected) return;
+      // The admin may have switched tabs meanwhile; a one-time value must not arrive unseen.
+      showTab(issuer.kind);
       if (!r.ok) {
         if (r.error === "unauthorized") return sessionEnded();
         if (r.error === "network") void loadList();
