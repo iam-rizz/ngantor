@@ -36,6 +36,13 @@ test("join - a visitor reads the guide for both agents", async ({ page }, info) 
   const overflow = await dialog(page).evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
+  // Real layout decides what Tab can reach, so the focus trap is checked here too.
+  await dialog(page).getByRole("button", { name: "Claude Code" }).click();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".join"))).toBe(true);
+  }
+
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Gabung" })).toBeFocused();
@@ -50,7 +57,10 @@ test("join - the admin adds a machine and revokes it", async ({ page, request },
   await page.getByLabel("Kata sandi").fill(E2E_PASSWORD);
   await dialog(page).getByRole("button", { name: "Masuk" }).click();
 
-  // Signing in from the guide leads back to it, now with the token form.
+  // Signing in from the guide leads back to it, now with the token form, and focus follows:
+  // left on the header, the next Enter would sign the admin out again.
+  await expect(page.locator("#join-name")).toBeVisible();
+  await expect(dialog(page).getByRole("button", { name: "Tutup" })).toBeFocused();
   await page.locator("#join-name").fill(machine);
   await dialog(page).getByRole("button", { name: "Buat token" }).click();
   await expect(command(page)).toContainText("ngt_live_");

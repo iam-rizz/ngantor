@@ -370,6 +370,7 @@ describe("machine tokens", () => {
       { name: "a".repeat(41) },
       { name: "a\nb" },
       { name: "a\u202eb" },
+      { name: "a\u2028b" },
     ];
     for (const body of bad) {
       const res = await app.request(TOKENS, await post(body), env);
@@ -380,6 +381,31 @@ describe("machine tokens", () => {
     expect((await app.request(TOKENS, form, env)).status).toBe(415);
     const big = await post({ name: "x".repeat(2000) });
     expect((await app.request(TOKENS, big, env)).status).toBe(413);
+  });
+
+  it("stores one spelling of a name and accepts joined emoji", async () => {
+    const { app } = harness();
+    const name = async (raw: string) => {
+      const res = await app.request(TOKENS, await post({ name: raw }), env);
+      return ((await res.json()) as { name?: string }).name;
+    };
+    expect(await name("cafe\u0301")).toBe("caf\u00e9");
+    expect(await name("\u{1F469}\u200D\u{1F4BB} laptop")).toBe("\u{1F469}\u200D\u{1F4BB} laptop");
+  });
+
+  it("checks the guards in order when several fail", async () => {
+    const plain = { ip: "203.0.113.5", secure: false, loopback: false };
+    const evil = { origin: "https://evil.test", cookie: "", "content-type": "text/plain" };
+    const code = async (
+      h: ReturnType<typeof harness>,
+      headers: Record<string, string>,
+      e: HubEnv,
+    ) => (await (await h.app.request(TOKENS, await post("nope", headers), e)).json()) as unknown;
+    expect(await code(harness(plain), evil, {})).toEqual({ error: "login_disabled" });
+    expect(await code(harness(plain), evil, env)).toEqual({ error: "https_required" });
+    expect(await code(harness(), evil, env)).toEqual({ error: "bad_origin" });
+    const { origin: _origin, ...sameSite } = evil;
+    expect(await code(harness(), sameSite, env)).toEqual({ error: "unauthorized" });
   });
 
   it("maps office refusals to 409", async () => {

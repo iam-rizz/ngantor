@@ -12,12 +12,21 @@ const COPY_LABEL = "Salin";
 const REVOKE_LABEL = "Cabut";
 
 const ERROR_TEXT: Record<TokenError, string> = {
-  unauthorized: "Sesi berakhir. Masuk lagi untuk membuat token.",
+  unauthorized: "Sesi berakhir. Masuk lagi untuk mengelola mesin.",
   name_taken: "Nama itu sudah dipakai. Pilih nama lain.",
   token_limit: "Batas 50 mesin sudah tercapai. Cabut yang tidak dipakai dulu.",
   invalid: "Nama tidak bisa dipakai. Pakai 1 sampai 40 karakter biasa.",
   not_found: "Token itu sudah tidak ada.",
   network: "Tidak bisa menghubungi hub. Coba lagi.",
+};
+
+const LOST_REPLY_TEXT =
+  "Tidak bisa menghubungi hub. Periksa daftar mesin di bawah sebelum mencoba lagi, karena token mungkin sudah terbuat.";
+
+// Same rule as the installer in adapters/claude-code: plain http only for the local machine.
+const installable = (origin: string): boolean => {
+  const { protocol, hostname } = new URL(origin);
+  return protocol === "https:" || ["localhost", "127.0.0.1"].includes(hostname);
 };
 
 export type Mode = "public" | "detail";
@@ -127,7 +136,8 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   let mode = deps.mode;
   // The last mode the page reported, which lags behind `mode` after a 401.
   let reported = deps.mode;
-  let shownTokenId: string | null = null;
+  let shown: TokenInfo | null = null;
+  let creating = false;
 
   const dialog = make("div", "join");
   dialog.setAttribute("aria-labelledby", "join-title");
@@ -161,7 +171,20 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       make("p", undefined, "Butuh Claude Code dan Node.js 22 ke atas. Di Windows, pakai WSL."),
     ),
     step("Dapatkan token", tokenArea, status),
-    step("Pasang hook", make("p", undefined, "Jalankan di terminal komputer itu:"), command.box),
+    step(
+      "Pasang hook",
+      make("p", undefined, "Jalankan di terminal komputer itu:"),
+      command.box,
+      ...(installable(deps.origin)
+        ? []
+        : [
+            make(
+              "p",
+              "join-hint",
+              "Installer hanya menerima https. Buka hub ini lewat alamat https-nya, lalu salin perintahnya dari sana.",
+            ),
+          ]),
+    ),
     step(
       "Buka ulang Claude Code",
       make(
@@ -174,7 +197,11 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   const help = make("details", "join-help");
   help.append(
     make("summary", undefined, "Tidak muncul, atau mau dilepas?"),
-    make("p", undefined, "Lihat alasannya di catatan hook. Kalau kosong, buka ulang Claude Code:"),
+    make(
+      "p",
+      undefined,
+      "Lihat alasannya di catatan hook. Kalau file itu tidak ada, hook belum menemui masalah: pastikan Claude Code sudah dibuka ulang.",
+    ),
     snippet("log", "cat ~/.ngantor/hook.log").box,
     make("p", undefined, "Untuk melepas hook dari komputer itu:"),
     snippet("uninstall", "npx @ngantor/claude-code uninstall").box,
@@ -235,26 +262,37 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   showTab("claude");
 
   dialog.append(head, intro, tabs, claude, hermes);
-  const { overlay, close } = mountModal(doc, dialog, { fallbackFocus: "[data-action=join]" });
+  const { overlay, close } = mountModal(doc, dialog, {
+    fallbackFocus: "[data-action=join]",
+    // Closing now would throw away a token the hub is about to create.
+    canClose: () => !creating,
+  });
   closeBtn.addEventListener("click", close);
 
+  // A token still on screen is always named, so the command is never paired with the wrong machine.
   const setStatus = (text: string, error = false) => {
-    status.textContent = text;
+    const note = shown
+      ? `Perintah di bawah berisi token untuk ${shown.name}. Salin sekarang, karena hanya tampil sekali.`
+      : "";
+    status.textContent = [text, note].filter((t) => t !== "").join(" ");
     status.classList.toggle("bad", error);
   };
   const forgetToken = () => {
-    shownTokenId = null;
+    shown = null;
     command.set(claudeCommand(deps.origin, TOKEN_PLACEHOLDER));
   };
+  // A token that was already made stays valid, so it stays on screen until the dialog closes.
   const sessionEnded = () => {
     mode = "public";
-    renderMode();
+    renderVisitor();
     setStatus(ERROR_TEXT.unauthorized, true);
-    dialog.focus();
+    if (!dialog.contains(doc.activeElement)) dialog.focus();
   };
 
   const list = make("ul", "machines");
   const listNote = make("p", "join-hint");
+  const listStatus = make("p", "join-status");
+  listStatus.setAttribute("aria-live", "polite");
   let known: TokenInfo[] = [];
 
   const machineRow = (info: TokenInfo) => {
@@ -272,11 +310,13 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
     revoke.addEventListener("blur", () => {
       if (!revoke.disabled) revoke.textContent = REVOKE_LABEL;
     });
-    revoke.addEventListener("click", async () => {
+    revoke.addEventListener("click", async (e) => {
       if (revoke.textContent === REVOKE_LABEL) {
         revoke.textContent = "Yakin cabut?";
         return;
       }
+      // The second half of a double click is not a confirmation.
+      if (e.detail > 1) return;
       revoke.disabled = true;
       const r = await deps.revokeToken(info.id);
       if (!overlay.isConnected) return;
@@ -284,11 +324,17 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       if (!r.ok && r.error !== "not_found") {
         revoke.disabled = false;
         revoke.textContent = REVOKE_LABEL;
-        listNote.textContent = ERROR_TEXT[r.error];
+        listStatus.textContent = ERROR_TEXT[r.error];
+        listStatus.classList.add("bad");
+        revoke.focus();
         return;
       }
-      if (shownTokenId === info.id) forgetToken();
-      setStatus(`Token ${info.name} dicabut. Event berikutnya dari mesin itu ditolak.`);
+      if (shown?.id === info.id) {
+        forgetToken();
+        setStatus("");
+      }
+      listStatus.textContent = `Token ${info.name} dicabut. Event berikutnya dari mesin itu ditolak.`;
+      listStatus.classList.remove("bad");
       known = known.filter((t) => t.id !== info.id);
       renderList();
       dialog.focus();
@@ -365,40 +411,36 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
         return;
       }
       submit.disabled = true;
+      creating = true;
       setStatus("");
       const r = await deps.createToken(value);
+      creating = false;
       submit.disabled = false;
       if (!overlay.isConnected) return;
       if (!r.ok) {
         if (r.error === "unauthorized") return sessionEnded();
-        setStatus(ERROR_TEXT[r.error], true);
+        setStatus(r.error === "network" ? LOST_REPLY_TEXT : ERROR_TEXT[r.error], true);
+        if (r.error === "network") void loadList();
         name.input.focus();
         return;
       }
-      shownTokenId = r.info.id;
+      shown = r.info;
       command.set(claudeCommand(deps.origin, r.token));
-      setStatus(
-        `Token untuk ${r.info.name} sudah masuk ke perintah di bawah. Salin sekarang, karena token hanya tampil sekali.`,
-      );
+      setStatus("");
       name.input.value = "";
       known = [...known, r.info];
       renderList();
       command.copy.focus();
     });
     tokenArea.replaceChildren(form);
-    machines.replaceChildren(make("h3", undefined, "Mesin terdaftar"), list, listNote);
+    machines.replaceChildren(make("h3", undefined, "Mesin terdaftar"), list, listStatus, listNote);
     machines.hidden = false;
     known = [];
     void loadList();
   };
 
-  const renderMode = () => {
-    setStatus("");
-    forgetToken();
-    if (mode === "detail") renderAdmin();
-    else renderVisitor();
-  };
-  renderMode();
+  if (mode === "detail") renderAdmin();
+  else renderVisitor();
   closeBtn.focus();
 
   return {
@@ -406,8 +448,10 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       if (next === reported || !overlay.isConnected) return;
       reported = next;
       if (next === mode) return;
+      if (next === "public") return sessionEnded();
       mode = next;
-      renderMode();
+      renderAdmin();
+      setStatus("");
     },
   };
 }

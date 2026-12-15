@@ -22,11 +22,15 @@ export const tokenInfo = ({ id, name, createdAt }: MachineToken): TokenInfo => (
   createdAt,
 });
 
-// \p{C} covers control, invisible format (bidi overrides) and unpaired surrogate characters.
+// Control, line-separator, invisible format (bidi overrides) and unpaired surrogate characters.
+// The zero-width joiner is allowed because emoji such as a person at a laptop are built with it.
+const FORBIDDEN_IN_NAME = /[\u2028\u2029]|(?!\u200d)\p{C}/u;
+
 export function machineName(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const name = raw.trim();
-  if (name === "" || [...name].length > MAX_MACHINE_NAME_CHARS || /\p{C}/u.test(name)) return null;
+  const name = raw.normalize("NFC").trim();
+  if (name === "" || [...name].length > MAX_MACHINE_NAME_CHARS || FORBIDDEN_IN_NAME.test(name))
+    return null;
   return name;
 }
 

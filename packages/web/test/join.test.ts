@@ -232,3 +232,124 @@ describe("join dialog for the admin", () => {
     expect(document.getSelection()?.toString()).toBe(claudeCommand(ORIGIN, TOKEN));
   });
 });
+
+describe("join dialog focus and interruptions", () => {
+  const press = (key: string, shiftKey = false) =>
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+    );
+  const summary = () => dialog().querySelector("summary") as HTMLElement;
+
+  it("wraps Tab at the last reachable control, not one inside closed details", () => {
+    open();
+    expect(document.activeElement).toBe(button("Tutup"));
+    press("Tab", true);
+    expect(document.activeElement).toBe(summary());
+    press("Tab");
+    expect(document.activeElement).toBe(button("Tutup"));
+  });
+
+  it("still closes on Escape after focus fell back to the page", () => {
+    open();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    press("Escape");
+    expect(document.querySelector(".join")).toBeNull();
+    expect(document.activeElement?.id).toBe("join");
+  });
+
+  it("returns focus to the join button when nothing had focus before", () => {
+    document.body.innerHTML = '<button data-action="join">Gabung</button>';
+    open();
+    press("Escape");
+    expect(document.activeElement).toBe(document.querySelector("[data-action=join]"));
+  });
+
+  it("keeps the one-time token visible when the session ends", async () => {
+    const { modal } = open({ mode: "detail" });
+    await create("server");
+    modal?.setMode("public");
+    expect(command()).toBe(claudeCommand(ORIGIN, TOKEN));
+    expect(text()).toContain("Sesi berakhir");
+    expect(text()).toContain("token untuk server");
+  });
+
+  it("says so when the session ends without a token", () => {
+    const { modal } = open({ mode: "detail" });
+    modal?.setMode("public");
+    expect(text()).toContain("Sesi berakhir");
+    expect(command()).toContain("TOKEN_KAMU");
+  });
+
+  it("cannot be closed while a token is being created", async () => {
+    let finish: (r: Awaited<ReturnType<JoinDeps["createToken"]>>) => void = () => {};
+    open({ mode: "detail", createToken: () => new Promise((r) => (finish = r)) });
+    await create("server");
+    press("Escape");
+    button("Tutup")?.click();
+    expect(document.querySelector(".join")).not.toBeNull();
+    finish({ ok: true, token: TOKEN, info: { ...INFO, id: "new", name: "server" } });
+    await flush();
+    expect(command()).toBe(claudeCommand(ORIGIN, TOKEN));
+    press("Escape");
+    expect(document.querySelector(".join")).toBeNull();
+  });
+
+  it("reloads the list after a lost reply, because the token may exist", async () => {
+    const { deps } = open({
+      mode: "detail",
+      createToken: vi.fn(async () => ({ ok: false as const, error: "network" as const })),
+    });
+    await create("server");
+    expect(deps.listTokens).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Periksa daftar mesin");
+  });
+
+  it("names the machine of the token still shown after a failed create", async () => {
+    const createToken = vi
+      .fn<JoinDeps["createToken"]>()
+      .mockResolvedValueOnce({ ok: true, token: TOKEN, info: { ...INFO, id: "new", name: "A" } })
+      .mockResolvedValueOnce({ ok: false, error: "name_taken" });
+    open({ mode: "detail", createToken });
+    await create("A");
+    await create("B");
+    expect(text()).toContain("Nama itu sudah dipakai");
+    expect(text()).toContain("token untuk A");
+  });
+
+  it("reports a failed revoke, keeps focus and the env note", async () => {
+    open({
+      mode: "detail",
+      revokeToken: vi.fn(async () => ({ ok: false as const, error: "network" as const })),
+    });
+    await flush();
+    const row = dialog().querySelector("[data-id=abc]") as HTMLElement;
+    button("Cabut", row)?.click();
+    button("Yakin cabut?", row)?.click();
+    await flush();
+    const alert = [...dialog().querySelectorAll("[aria-live]")].map((n) => n.textContent).join("");
+    expect(alert).toContain("Tidak bisa menghubungi hub");
+    expect(text()).toContain("2 token lain");
+    expect(document.activeElement).toBe(button("Cabut", row));
+  });
+
+  it("does not revoke on a double click", async () => {
+    const { deps } = open({ mode: "detail" });
+    await flush();
+    const row = dialog().querySelector("[data-id=abc]") as HTMLElement;
+    const revoke = button("Cabut", row) as HTMLElement;
+    revoke.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    revoke.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    expect(deps.revokeToken).not.toHaveBeenCalled();
+    expect(revoke.textContent).toBe("Yakin cabut?");
+  });
+
+  it.each([
+    ["http://192.168.1.5:8787", true],
+    ["http://localhost:8787", false],
+    ["https://hub.test", false],
+  ])("warns on %s that the installer needs https: %s", (origin, warns) => {
+    open({ origin });
+    expect(text().includes("hanya menerima https")).toBe(warns);
+  });
+});

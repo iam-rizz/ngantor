@@ -97,7 +97,7 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
   form.append(title, intro, userLabel, user, passLabel, pass, error, acts);
 
   let pending = false;
-  const { overlay, close } = mountModal(doc, form, {
+  const { overlay, close, remove } = mountModal(doc, form, {
     fallbackFocus: "[data-action=login]",
     canClose: () => !pending,
   });
@@ -113,12 +113,13 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
     pending = false;
     if (!overlay.isConnected) return;
     if (result.ok) {
-      overlay.remove();
-      deps.onSuccess();
+      remove();
       // The header button now reads "‹user› (keluar)" (or "Masuk" until the session lands);
       // the opener is often the locked-card button, which the re-render removes.
       const header = doc.querySelector<HTMLElement>("[data-auth-control]");
       (header ?? (opener?.isConnected ? opener : null))?.focus();
+      // Last, because it may open another dialog that takes the focus.
+      deps.onSuccess();
       return;
     }
     error.textContent = errorText(result);

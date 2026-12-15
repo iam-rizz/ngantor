@@ -164,7 +164,12 @@ const openJoin = () => {
     revokeToken: (id) => revokeToken(id),
     copy: copyText,
     // Back to the guide afterwards; it turns into the admin view when the session's snapshot lands.
-    onLogin: () => openLogin(openJoin),
+    onLogin: () =>
+      openLogin(() => {
+        // Closing the guide then returns to its own button, not to the sign-out button.
+        join.focus();
+        openJoin();
+      }),
   });
   if (modal) joinModal = modal;
 };
