@@ -23,6 +23,47 @@ const passwordHash = [
   pbkdf2Sync(E2E_PASSWORD, salt, E2E_ITERATIONS, 32, "sha256").toString("base64url"),
 ].join("$");
 
+const E2E_HUB = process.env.E2E_HUB ?? "cloudflare";
+if (E2E_HUB !== "cloudflare" && E2E_HUB !== "bun") {
+  throw new Error(`E2E_HUB must be "cloudflare" or "bun", got "${E2E_HUB}"`);
+}
+
+const builds = ["npm run build -w packages/web", "npm run build -w adapters/claude-code"];
+
+// Fresh DO storage per run; secrets are passed as vars so no secret file is written.
+const cloudflareCommand = [
+  "rm -rf apps/cloudflare/.wrangler/e2e-state",
+  ...builds,
+  [
+    "npx wrangler dev -c apps/cloudflare/wrangler.jsonc",
+    `--port ${PORT} --ip 127.0.0.1`,
+    "--persist-to apps/cloudflare/.wrangler/e2e-state",
+    `--var NGANTOR_TOKEN_HASHES:${tokenHash}`,
+    // Single quotes keep the shell from expanding the `$` separators in the hash.
+    `--var NGANTOR_ADMIN_USER:${E2E_USER}`,
+    `--var 'NGANTOR_ADMIN_PASSWORD_HASH:${passwordHash}'`,
+    `--var NGANTOR_SESSION_SECRET:${E2E_SESSION_SECRET}`,
+    `--var NGANTOR_HERMES_SECRET:${E2E_HERMES_SECRET}`,
+  ].join(" "),
+].join(" && ");
+
+// The Bun hub reads the same NGANTOR_* secrets from its environment. --no-env-file keeps Bun
+// from parsing a developer's .env (the hash contains `$`).
+const bunCommand = [
+  "rm -rf apps/node/.e2e-data",
+  ...builds,
+  [
+    `PORT=${PORT}`,
+    "NGANTOR_DATA_DIR=apps/node/.e2e-data",
+    `NGANTOR_TOKEN_HASHES=${tokenHash}`,
+    `NGANTOR_ADMIN_USER=${E2E_USER}`,
+    `NGANTOR_ADMIN_PASSWORD_HASH='${passwordHash}'`,
+    `NGANTOR_SESSION_SECRET=${E2E_SESSION_SECRET}`,
+    `NGANTOR_HERMES_SECRET=${E2E_HERMES_SECRET}`,
+    "bun --no-env-file apps/node/src/main.ts",
+  ].join(" "),
+].join(" && ");
+
 export default defineConfig({
   testDir: "./e2e",
   // One Office Durable Object holds every test's agents, so tests share state and run in order.
@@ -42,23 +83,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // Fresh DO storage per run; secrets are passed as vars so no secret file is written.
-    command: [
-      "rm -rf apps/cloudflare/.wrangler/e2e-state",
-      "npm run build -w packages/web",
-      "npm run build -w adapters/claude-code",
-      [
-        "npx wrangler dev -c apps/cloudflare/wrangler.jsonc",
-        `--port ${PORT} --ip 127.0.0.1`,
-        "--persist-to apps/cloudflare/.wrangler/e2e-state",
-        `--var NGANTOR_TOKEN_HASHES:${tokenHash}`,
-        // Single quotes keep the shell from expanding the `$` separators in the hash.
-        `--var NGANTOR_ADMIN_USER:${E2E_USER}`,
-        `--var 'NGANTOR_ADMIN_PASSWORD_HASH:${passwordHash}'`,
-        `--var NGANTOR_SESSION_SECRET:${E2E_SESSION_SECRET}`,
-        `--var NGANTOR_HERMES_SECRET:${E2E_HERMES_SECRET}`,
-      ].join(" "),
-    ].join(" && "),
+    command: E2E_HUB === "bun" ? bunCommand : cloudflareCommand,
     cwd: "../..",
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,

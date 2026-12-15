@@ -1,0 +1,21 @@
+# The Dockerfile copies explicit paths; this keeps the build context small and secret-free.
+.git
+**/node_modules
+.env*
+**/.env*
+**/.dev.vars
+.handoff
+.superpowers
+.claude
+.wrangler
+**/data
+**/.e2e-data
+**/dist
+**/out
+**/coverage
+**/test-results
+**/playwright-report
+.capture
+mockup
+docs
+*.log

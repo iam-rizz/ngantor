@@ -11,18 +11,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: oven-sh/setup-bun@v2
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        hub: [cloudflare, bun]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+      - uses: oven-sh/setup-bun@v2
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+        env:
+          E2E_HUB: ${{ matrix.hub }}

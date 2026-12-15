@@ -2,8 +2,10 @@
   "files": [],
   "references": [
     { "path": "packages/core" },
+    { "path": "packages/hub" },
     { "path": "packages/web" },
     { "path": "apps/cloudflare" },
+    { "path": "apps/node" },
     { "path": "adapters/claude-code" }
   ]
 }
