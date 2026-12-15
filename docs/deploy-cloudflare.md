@@ -130,7 +130,11 @@ This removes the Ngantor entries from your Claude Code settings. `~/.ngantor/hoo
 
 ## 8. Hermes webhook (optional)
 
-Hermes sends events with its outbound webhooks to `/ingest/hermes`. It cannot send an `Authorization` header, so the hub authenticates the request with an HMAC-SHA256 signature in `X-Hermes-Signature-256`, computed over the raw body with a shared secret.
+Hermes sends events with its outbound webhooks to `/ingest/hermes`. It cannot send an `Authorization` header, so the hub authenticates the request with an HMAC-SHA256 signature in `X-Hermes-Signature-256`, computed over the raw body.
+
+With login set up (section 5), press **Gabung**, choose **Hermes** and create a secret for each machine; nothing has to be set on the server. An HMAC can only be checked with the secret itself, so the hub stores these secrets as they are, not as hashes. They are never sent to a client again after creation.
+
+The other way is one secret shared by all machines:
 
 ```sh
 openssl rand -hex 32
@@ -139,12 +143,12 @@ npx wrangler secret put NGANTOR_HERMES_SECRET -c apps/cloudflare/wrangler.jsonc
 
 Paste the generated value when asked, and give the same value to Hermes as an environment variable (see [adapters/hermes/README.md](../adapters/hermes/README.md)). The secret must be at least 32 characters.
 
-- Without the secret (or with a shorter one) the route answers `503 hermes_disabled`.
+- Without the secret (or with a shorter one) a URL without `?machine=` answers `503 hermes_disabled`. Machines created on the page keep working.
 - A missing or wrong signature answers `401`, and events with a timestamp more than 5 minutes off are rejected.
 - Events Ngantor does not map answer `202` with `{"ignored":true}`, so Hermes does not log a failure.
 - The public view never receives `detail` from Hermes events either.
 - The Hermes route accepts bodies up to 1 MiB (the other ingest routes take 8 KB), because `pre_llm_call` carries the whole conversation. The hub reads the few fields it needs and discards the rest.
-- The agent id is `hermes:` plus 12 hex characters of the SHA-256 of the profile, so the profile name never appears in the public id.
+- The agent id is `hermes:` plus 12 hex characters of a SHA-256 over the machine and the profile, so neither name appears in the public id.
 
 ## Local development
 

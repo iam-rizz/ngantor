@@ -1,6 +1,7 @@
 import { base64urlEncode, timingSafeEqual } from "./bytes";
 
 const TOKEN_PREFIX = "ngt_live_";
+const HERMES_SECRET_PREFIX = "ngt_hermes_";
 const TOKEN_BYTES = 32;
 const CRED_ID_LENGTH = 12;
 const TOKEN_PATTERN = /^ngt_live_[A-Za-z0-9_-]{43}$/;
@@ -15,11 +16,13 @@ export async function sha256Hex(s: string): Promise<string> {
   return out;
 }
 
-export function generateToken(): string {
-  const bytes = new Uint8Array(TOKEN_BYTES);
-  crypto.getRandomValues(bytes);
-  return TOKEN_PREFIX + base64urlEncode(bytes);
-}
+const randomText = (): string =>
+  base64urlEncode(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
+
+export const generateToken = (): string => TOKEN_PREFIX + randomText();
+
+// The HMAC secret of one Hermes machine. Its prefix differs so it can never pass as a bearer token.
+export const generateHermesSecret = (): string => HERMES_SECRET_PREFIX + randomText();
 
 // Cheap filter before a storage lookup: anything generateToken cannot have produced is refused.
 export const isTokenShape = (s: string): boolean => TOKEN_PATTERN.test(s);

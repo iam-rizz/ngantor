@@ -1,6 +1,9 @@
+export type TokenKind = "claude-code" | "hermes";
+
 export interface TokenInfo {
   id: string;
   name: string;
+  kind: TokenKind;
   createdAt: string;
 }
 
@@ -11,8 +14,15 @@ type Failed = { ok: false; error: TokenError };
 const URL_TOKENS = "/auth/tokens";
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
-const isInfo = (x: unknown): x is TokenInfo =>
-  isObject(x) && ["id", "name", "createdAt"].every((k) => typeof x[k] === "string");
+// A missing kind is a hub from before 0.5, which only made Claude Code tokens.
+const parseInfo = (x: unknown): TokenInfo | null => {
+  if (!isObject(x)) return null;
+  const { id, name, createdAt } = x;
+  if (typeof id !== "string" || typeof name !== "string" || typeof createdAt !== "string") {
+    return null;
+  }
+  return { id, name, kind: x.kind === "hermes" ? "hermes" : "claude-code", createdAt };
+};
 const failed = (error: TokenError): Failed => ({ ok: false, error });
 
 async function call(
@@ -46,24 +56,23 @@ export async function listTokens(
 ): Promise<{ ok: true; tokens: TokenInfo[]; envTokens: number } | Failed> {
   const r = await call(fetchImpl, URL_TOKENS);
   if (!r.ok) return r;
-  if (!isObject(r.body) || !Array.isArray(r.body.tokens) || !r.body.tokens.every(isInfo)) {
-    return failed("network");
-  }
-  const { tokens, envTokens } = r.body;
+  if (!isObject(r.body) || !Array.isArray(r.body.tokens)) return failed("network");
+  const tokens = r.body.tokens.map(parseInfo).filter((t) => t !== null);
+  if (tokens.length !== r.body.tokens.length) return failed("network");
+  const { envTokens } = r.body;
   return { ok: true, tokens, envTokens: typeof envTokens === "number" ? envTokens : 0 };
 }
 
 export async function createToken(
   name: string,
+  kind: TokenKind,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true; token: string; info: TokenInfo } | Failed> {
-  const r = await call(fetchImpl, URL_TOKENS, { name });
+  const r = await call(fetchImpl, URL_TOKENS, { name, kind });
   if (!r.ok) return r;
-  if (!isObject(r.body) || typeof r.body.token !== "string" || !isInfo(r.body)) {
-    return failed("network");
-  }
-  const { id, createdAt } = r.body;
-  return { ok: true, token: r.body.token, info: { id, name: r.body.name, createdAt } };
+  const info = parseInfo(r.body);
+  if (!isObject(r.body) || typeof r.body.token !== "string" || !info) return failed("network");
+  return { ok: true, token: r.body.token, info };
 }
 
 export async function revokeToken(

@@ -8,6 +8,7 @@ export {
   HERMES_MIN_SECRET_CHARS,
   hermesIpKey,
   isHermesHost,
+  isHermesSignature,
   mapHermes,
   verifyHermesSignature,
 } from "./hermes";

@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { claudeCommand, hermesConfig, type JoinDeps, openJoinModal } from "../src/join";
 
 const ORIGIN = "https://hub.test";
-const INFO = { id: "abc", name: "laptop", createdAt: "2026-12-15T00:00:00.000Z" };
+const INFO = {
+  id: "abc",
+  name: "laptop",
+  kind: "claude-code" as const,
+  createdAt: "2026-12-15T00:00:00.000Z",
+};
 const TOKEN = `ngt_live_${"A".repeat(43)}`;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -64,7 +69,7 @@ describe("snippets", () => {
       .trim()
       .replace("YOUR_HUB", "hub.test")
       .replace("YOUR_MACHINE", "srv1");
-    expect(hermesConfig(ORIGIN, "srv1")).toBe(example);
+    expect(hermesConfig(ORIGIN, "host=srv1")).toBe(example);
   });
 });
 
@@ -112,7 +117,7 @@ describe("join dialog for visitors", () => {
       host.dispatchEvent(new Event("input", { bubbles: true }));
     };
     type("srv1");
-    expect(snippet()).toBe(hermesConfig(ORIGIN, "srv1"));
+    expect(snippet()).toBe(hermesConfig(ORIGIN, "host=srv1"));
     expect(host.getAttribute("aria-invalid")).toBe("false");
     type("Srv 1!");
     expect(snippet()).toContain("host=NAMA_MESIN");
@@ -127,7 +132,7 @@ describe("join dialog for the admin", () => {
     expect(text()).toContain("laptop");
     expect(text()).toContain("2 token lain");
     await create("  server ");
-    expect(deps.createToken).toHaveBeenCalledWith("server");
+    expect(deps.createToken).toHaveBeenCalledWith("server", "claude-code");
     expect(command()).toBe(claudeCommand(ORIGIN, TOKEN));
     expect(text()).toContain("hanya tampil sekali");
     expect(text()).toContain("server");
@@ -351,5 +356,110 @@ describe("join dialog focus and interruptions", () => {
   ])("warns on %s that the installer needs https: %s", (origin, warns) => {
     open({ origin });
     expect(text().includes("hanya menerima https")).toBe(warns);
+  });
+});
+
+describe("Hermes secrets", () => {
+  const SECRET = `ngt_hermes_${"B".repeat(43)}`;
+  const HERMES = { ...INFO, id: "0123456789ab", name: "srv1", kind: "hermes" as const };
+  const code = (kind: string) =>
+    dialog().querySelector(`[data-snippet=${kind}] code`)?.textContent ?? "";
+  const created = () => vi.fn(async () => ({ ok: true as const, token: SECRET, info: HERMES }));
+  const make = async (name: string) => {
+    (document.querySelector("#join-host") as HTMLInputElement).value = name;
+    button("Buat secret")?.click();
+    await flush();
+  };
+
+  it("creates a secret and fills both the .env line and the config", async () => {
+    const { deps } = open({ mode: "detail", tab: "hermes", createToken: created() });
+    await flush();
+    await make(" srv1 ");
+    expect(deps.createToken).toHaveBeenCalledWith("srv1", "hermes");
+    expect(code("secret")).toBe(`NGANTOR_HERMES_SECRET=${SECRET}`);
+    expect(code("hermes")).toBe(hermesConfig(ORIGIN, "machine=0123456789ab"));
+    expect(text()).toContain("secret untuk srv1");
+    // The other tab keeps its own placeholder.
+    expect(command()).toContain("TOKEN_KAMU");
+    expect(dialog().querySelector("[data-id='0123456789ab']")?.textContent).toContain("Hermes");
+    expect(dialog().querySelector("[data-id=abc]")?.textContent).toContain("Claude Code");
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(dialog());
+  });
+
+  it("explains a name the hook URL cannot carry without asking the hub", async () => {
+    const { deps } = open({ mode: "detail", tab: "hermes" });
+    await make("Server Kantor");
+    expect(deps.createToken).not.toHaveBeenCalled();
+    expect(text()).toContain("huruf kecil, angka, atau tanda hubung");
+  });
+
+  it("puts the placeholders back when the shown machine is revoked", async () => {
+    open({ mode: "detail", tab: "hermes", createToken: created() });
+    await make("srv1");
+    const row = dialog().querySelector("[data-id='0123456789ab']") as HTMLElement;
+    button("Cabut", row)?.click();
+    button("Yakin cabut?", row)?.click();
+    await flush();
+    expect(code("secret")).toContain("SECRET_DARI_ADMIN");
+    expect(code("hermes")).toContain("machine=ID_MESIN");
+  });
+
+  it("keeps the secret and its config when the session ends", async () => {
+    const { modal } = open({ mode: "detail", tab: "hermes", createToken: created() });
+    await make("srv1");
+    modal?.setMode("public");
+    expect(code("secret")).toContain(SECRET);
+    expect(code("hermes")).toContain("machine=0123456789ab");
+    // Typing a shared-secret host name would pair this secret with the wrong URL.
+    expect(document.querySelector("#join-host")).toBeNull();
+  });
+
+  it("drops the placeholder advice while a real secret is on screen", async () => {
+    const { modal } = open({ mode: "detail", tab: "hermes", createToken: created() });
+    await make("srv1");
+    modal?.setMode("public");
+    expect(text()).not.toContain("SECRET_DARI_ADMIN");
+    expect(text()).toContain("secret untuk srv1");
+    expect(button("Masuk sebagai admin")).toBeTruthy();
+  });
+
+  it("returns to the tab whose secret just arrived", async () => {
+    let finish: (r: Awaited<ReturnType<JoinDeps["createToken"]>>) => void = () => {};
+    open({
+      mode: "detail",
+      tab: "hermes",
+      createToken: () => new Promise((resolve) => (finish = resolve)),
+    });
+    await make("srv1");
+    button("Claude Code")?.click();
+    finish({ ok: true, token: SECRET, info: HERMES });
+    await flush();
+    expect(button("Hermes")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement?.closest("[data-snippet=secret]")).not.toBeNull();
+  });
+
+  it("tells machines on the shared secret to replace the old lines", () => {
+    open({ tab: "hermes" });
+    expect(text()).toContain("ganti baris NGANTOR_HERMES_SECRET yang lama");
+    expect(text()).toContain("ganti hook ngantor yang lama");
+  });
+
+  it("offers login in the Hermes tab and tells the page which tab to reopen", () => {
+    const { deps } = open();
+    button("Hermes")?.click();
+    button("Masuk sebagai admin")?.click();
+    expect(deps.onLogin).toHaveBeenCalledWith("hermes");
+    open({ tab: "hermes" });
+    expect(button("Hermes")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("lists machines under both tabs", async () => {
+    open({ mode: "detail" });
+    await flush();
+    const row = dialog().querySelector("[data-id=abc]") as HTMLElement;
+    expect(row.closest("[hidden]")).toBeNull();
+    button("Hermes")?.click();
+    expect(row.closest("[hidden]")).toBeNull();
   });
 });

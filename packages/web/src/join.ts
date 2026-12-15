@@ -1,8 +1,17 @@
 import { mountModal } from "./modal";
-import type { createToken, listTokens, revokeToken, TokenError, TokenInfo } from "./tokens";
+import type {
+  createToken,
+  listTokens,
+  revokeToken,
+  TokenError,
+  TokenInfo,
+  TokenKind,
+} from "./tokens";
 
 const TOKEN_PLACEHOLDER = "TOKEN_KAMU";
+const SECRET_PLACEHOLDER = "SECRET_DARI_ADMIN";
 const HOST_PLACEHOLDER = "NAMA_MESIN";
+const ID_PLACEHOLDER = "ID_MESIN";
 // Same rule as isHermesHost in packages/core; the hub answers 400 invalid_host otherwise.
 const HERMES_HOST = /^[a-z0-9-]{1,24}$/;
 const MAX_NAME_CHARS = 40;
@@ -10,6 +19,8 @@ const COPIED_MS = 2000;
 
 const COPY_LABEL = "Salin";
 const REVOKE_LABEL = "Cabut";
+
+const KIND_LABEL: Record<TokenKind, string> = { "claude-code": "Claude Code", hermes: "Hermes" };
 
 const ERROR_TEXT: Record<TokenError, string> = {
   unauthorized: "Sesi berakhir. Masuk lagi untuk mengelola mesin.",
@@ -21,7 +32,7 @@ const ERROR_TEXT: Record<TokenError, string> = {
 };
 
 const LOST_REPLY_TEXT =
-  "Tidak bisa menghubungi hub. Periksa daftar mesin di bawah sebelum mencoba lagi, karena token mungkin sudah terbuat.";
+  "Tidak bisa menghubungi hub. Periksa daftar mesin di bawah sebelum mencoba lagi, karena mesin itu mungkin sudah terdaftar.";
 
 // Same rule as the installer in adapters/claude-code: plain http only for the local machine.
 const installable = (origin: string): boolean => {
@@ -35,11 +46,13 @@ export interface JoinDeps {
   origin: string;
   officeName: string;
   mode: Mode;
+  // Which agent the dialog opens on.
+  tab?: TokenKind;
   listTokens: () => ReturnType<typeof listTokens>;
-  createToken: (name: string) => ReturnType<typeof createToken>;
+  createToken: (name: string, kind: TokenKind) => ReturnType<typeof createToken>;
   revokeToken: (id: string) => ReturnType<typeof revokeToken>;
   copy(text: string): Promise<boolean>;
-  onLogin(): void;
+  onLogin(tab: TokenKind): void;
 }
 
 export interface JoinModal {
@@ -50,12 +63,15 @@ export interface JoinModal {
 export const claudeCommand = (origin: string, token: string): string =>
   `npx @ngantor/claude-code install --url ${origin} --token ${token}`;
 
-// Kept equal to adapters/hermes/config.example.yaml by a test.
-export const hermesConfig = (origin: string, host: string): string =>
+export const hermesEnv = (secret: string): string => `NGANTOR_HERMES_SECRET=${secret}`;
+
+// Kept equal to adapters/hermes/config.example.yaml by a test. The query is host=<name> with the
+// shared secret, or machine=<id> with the secret made for that machine.
+export const hermesConfig = (origin: string, query: string): string =>
   `hooks:
   outbound:
     - name: ngantor
-      url: ${origin}/ingest/hermes?host=${host}
+      url: ${origin}/ingest/hermes?${query}
       secret_env: NGANTOR_HERMES_SECRET
       timeout: 5
       events:
@@ -133,10 +149,35 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
     return { box, copy, set };
   };
 
+  // One way of handing out a credential. Each tab has one, with its own one-time value on screen.
+  interface Issuer {
+    kind: TokenKind;
+    what: "token" | "secret";
+    area: HTMLElement;
+    status: HTMLElement;
+    inputId: string;
+    placeholder: string;
+    hint?: string;
+    // Null when the name is fine, otherwise what is wrong with it.
+    check?: (name: string) => string | null;
+    visitorText: string;
+    // Extra controls for visitors.
+    visitorFields?: () => HTMLElement[];
+    // The machine whose credential is on screen.
+    shown: TokenInfo | null;
+    fill(token: string, info: TokenInfo): void;
+    clear(): void;
+    focus(): void;
+  }
+  const issuerParts = () => {
+    const status = make("p", "join-status");
+    status.setAttribute("aria-live", "polite");
+    return { area: make("div", "join-token"), status };
+  };
+
   let mode = deps.mode;
   // The last mode the page reported, which lags behind `mode` after a 401.
   let reported = deps.mode;
-  let shown: TokenInfo | null = null;
   let creating = false;
 
   const dialog = make("div", "join");
@@ -161,16 +202,26 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
 
   // Claude Code
   const command = snippet("claude", claudeCommand(deps.origin, TOKEN_PLACEHOLDER));
-  const tokenArea = make("div", "join-token");
-  const status = make("p", "join-status");
-  status.setAttribute("aria-live", "polite");
+  const claudeIssuer: Issuer = {
+    kind: "claude-code",
+    what: "token",
+    ...issuerParts(),
+    inputId: "join-name",
+    placeholder: "contoh: laptop kantor",
+    visitorText:
+      "Minta token ke admin hub ini, lalu ganti TOKEN_KAMU di langkah berikutnya. Kalau kamu adminnya, masuk untuk membuat token di sini.",
+    shown: null,
+    fill: (token) => command.set(claudeCommand(deps.origin, token)),
+    clear: () => command.set(claudeCommand(deps.origin, TOKEN_PLACEHOLDER)),
+    focus: () => command.copy.focus(),
+  };
   const claudeSteps = make("ol", "steps");
   claudeSteps.append(
     step(
       "Siapkan komputer",
       make("p", undefined, "Butuh Claude Code dan Node.js 22 ke atas. Di Windows, pakai WSL."),
     ),
-    step("Dapatkan token", tokenArea, status),
+    step("Dapatkan token", claudeIssuer.area, claudeIssuer.status),
     step(
       "Pasang hook",
       make("p", undefined, "Jalankan di terminal komputer itu:"),
@@ -208,35 +259,69 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   );
   const machines = make("section", "join-machines");
   const claude = make("div");
-  claude.append(claudeSteps, help, machines);
+  claude.append(claudeSteps, help);
 
   // Hermes
-  const config = snippet("hermes", hermesConfig(deps.origin, HOST_PLACEHOLDER));
-  const host = field("join-host", "Nama mesin");
-  const hostHint = make("p", "join-hint", "Huruf kecil, angka, atau tanda hubung. Maksimum 24.");
-  hostHint.id = "join-host-hint";
-  host.input.setAttribute("aria-describedby", hostHint.id);
-  host.input.placeholder = "contoh: server-1";
-  host.input.addEventListener("input", () => {
-    const value = host.input.value.trim();
-    const ok = HERMES_HOST.test(value);
-    host.input.setAttribute("aria-invalid", String(value !== "" && !ok));
-    config.set(hermesConfig(deps.origin, ok ? value : HOST_PLACEHOLDER));
-  });
+  const secretLine = snippet("secret", hermesEnv(SECRET_PLACEHOLDER));
+  const config = snippet("hermes", hermesConfig(deps.origin, `host=${HOST_PLACEHOLDER}`));
+  const HOST_HINT = "Huruf kecil, angka, atau tanda hubung. Maksimum 24.";
+  const hermesIssuer: Issuer = {
+    kind: "hermes",
+    what: "secret",
+    ...issuerParts(),
+    inputId: "join-host",
+    placeholder: "contoh: server-1",
+    hint: HOST_HINT,
+    check: (name) =>
+      HERMES_HOST.test(name)
+        ? null
+        : "Nama mesin Hermes hanya boleh huruf kecil, angka, atau tanda hubung, maksimum 24.",
+    visitorText:
+      "Minta admin hub ini membuat secret di halaman ini, lalu pakai dua potongan yang ia kirim. Kalau hub memakai satu secret bersama, isi nama mesinmu di sini dan ganti SECRET_DARI_ADMIN di bawah.",
+    visitorFields: () => {
+      const host = field("join-host", "Nama mesin");
+      const hint = make("p", "join-hint", HOST_HINT);
+      hint.id = "join-host-hint";
+      host.input.setAttribute("aria-describedby", hint.id);
+      host.input.placeholder = "contoh: server-1";
+      host.input.addEventListener("input", () => {
+        const value = host.input.value.trim();
+        const ok = HERMES_HOST.test(value);
+        host.input.setAttribute("aria-invalid", String(value !== "" && !ok));
+        config.set(hermesConfig(deps.origin, `host=${ok ? value : HOST_PLACEHOLDER}`));
+      });
+      return [host.label, host.input, hint];
+    },
+    shown: null,
+    fill: (secret, info) => {
+      secretLine.set(hermesEnv(secret));
+      config.set(hermesConfig(deps.origin, `machine=${info.id}`));
+    },
+    clear: () => {
+      secretLine.set(hermesEnv(SECRET_PLACEHOLDER));
+      const query = mode === "detail" ? `machine=${ID_PLACEHOLDER}` : `host=${HOST_PLACEHOLDER}`;
+      config.set(hermesConfig(deps.origin, query));
+    },
+    focus: () => secretLine.copy.focus(),
+  };
   const hermesSteps = make("ol", "steps");
   hermesSteps.append(
+    step("Dapatkan secret", hermesIssuer.area, hermesIssuer.status),
     step(
       "Simpan secret",
-      make("p", undefined, "Minta nilainya ke admin hub, lalu tambahkan ke ~/.hermes/.env:"),
-      snippet("secret", "NGANTOR_HERMES_SECRET=SECRET_DARI_ADMIN").box,
+      make(
+        "p",
+        undefined,
+        "Tambahkan ke ~/.hermes/.env di mesin itu. Kalau sudah ada, ganti baris NGANTOR_HERMES_SECRET yang lama.",
+      ),
+      secretLine.box,
     ),
-    step("Beri nama mesin", host.label, host.input, hostHint),
     step(
       "Tambahkan hook",
       make(
         "p",
         undefined,
-        "Masukkan ke ~/.hermes/config.yaml. Kalau bagian hooks sudah ada, gabungkan isinya.",
+        "Masukkan ke ~/.hermes/config.yaml. Kalau bagian hooks sudah ada, gabungkan isinya dan ganti hook ngantor yang lama.",
       ),
       config.box,
     ),
@@ -251,17 +336,21 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   hermes.append(hermesSteps);
   hermes.hidden = true;
 
-  const showTab = (which: "claude" | "hermes") => {
-    claude.hidden = which !== "claude";
+  const issuers = [claudeIssuer, hermesIssuer];
+
+  let tab: TokenKind = deps.tab ?? "claude-code";
+  const showTab = (which: TokenKind) => {
+    tab = which;
+    claude.hidden = which !== "claude-code";
     hermes.hidden = which !== "hermes";
-    claudeTab.setAttribute("aria-pressed", String(which === "claude"));
+    claudeTab.setAttribute("aria-pressed", String(which === "claude-code"));
     hermesTab.setAttribute("aria-pressed", String(which === "hermes"));
   };
-  claudeTab.addEventListener("click", () => showTab("claude"));
+  claudeTab.addEventListener("click", () => showTab("claude-code"));
   hermesTab.addEventListener("click", () => showTab("hermes"));
-  showTab("claude");
+  showTab(tab);
 
-  dialog.append(head, intro, tabs, claude, hermes);
+  dialog.append(head, intro, tabs, claude, hermes, machines);
   const { overlay, close } = mountModal(doc, dialog, {
     fallbackFocus: "[data-action=join]",
     // Closing now would throw away a token the hub is about to create.
@@ -269,23 +358,19 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   });
   closeBtn.addEventListener("click", close);
 
-  // A token still on screen is always named, so the command is never paired with the wrong machine.
-  const setStatus = (text: string, error = false) => {
-    const note = shown
-      ? `Perintah di bawah berisi token untuk ${shown.name}. Salin sekarang, karena hanya tampil sekali.`
+  // A credential still on screen is always named, so it is never paired with the wrong machine.
+  const setStatus = (issuer: Issuer, text: string, error = false) => {
+    const note = issuer.shown
+      ? `Langkah di bawah berisi ${issuer.what} untuk ${issuer.shown.name}. Salin sekarang, karena hanya tampil sekali.`
       : "";
-    status.textContent = [text, note].filter((t) => t !== "").join(" ");
-    status.classList.toggle("bad", error);
+    issuer.status.textContent = [text, note].filter((t) => t !== "").join(" ");
+    issuer.status.classList.toggle("bad", error);
   };
-  const forgetToken = () => {
-    shown = null;
-    command.set(claudeCommand(deps.origin, TOKEN_PLACEHOLDER));
-  };
-  // A token that was already made stays valid, so it stays on screen until the dialog closes.
+  // A credential that was already made stays valid, so it stays on screen until the dialog closes.
   const sessionEnded = () => {
     mode = "public";
     renderVisitor();
-    setStatus(ERROR_TEXT.unauthorized, true);
+    for (const issuer of issuers) setStatus(issuer, ERROR_TEXT.unauthorized, true);
     if (!dialog.contains(doc.activeElement)) dialog.focus();
   };
 
@@ -302,7 +387,11 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
     const when = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" });
     who.append(
       make("b", undefined, info.name),
-      make("small", undefined, `dibuat ${when.format(new Date(info.createdAt))}`),
+      make(
+        "small",
+        undefined,
+        `${KIND_LABEL[info.kind]}, dibuat ${when.format(new Date(info.createdAt))}`,
+      ),
     );
     const revoke = button(REVOKE_LABEL);
     revoke.setAttribute("aria-describedby", `machine-${info.id}`);
@@ -329,11 +418,13 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
         revoke.focus();
         return;
       }
-      if (shown?.id === info.id) {
-        forgetToken();
-        setStatus("");
+      for (const issuer of issuers) {
+        if (issuer.shown?.id !== info.id) continue;
+        issuer.shown = null;
+        issuer.clear();
+        setStatus(issuer, "");
       }
-      listStatus.textContent = `Token ${info.name} dicabut. Event berikutnya dari mesin itu ditolak.`;
+      listStatus.textContent = `${KIND_LABEL[info.kind]} di ${info.name} dicabut. Event berikutnya dari sana ditolak.`;
       listStatus.classList.remove("bad");
       known = known.filter((t) => t.id !== info.id);
       renderList();
@@ -375,64 +466,79 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
   };
 
   const renderVisitor = () => {
-    const login = button("Masuk sebagai admin");
-    login.addEventListener("click", () => {
-      close();
-      deps.onLogin();
-    });
-    tokenArea.replaceChildren(
-      make(
-        "p",
-        undefined,
-        "Minta token ke admin hub ini, lalu ganti TOKEN_KAMU di langkah berikutnya. Kalau kamu adminnya, masuk untuk membuat token di sini.",
-      ),
-      login,
-    );
+    for (const issuer of issuers) {
+      const login = button("Masuk sebagai admin");
+      login.addEventListener("click", () => {
+        close();
+        deps.onLogin(issuer.kind);
+      });
+      // With a credential on screen, editing the host would break its pairing with the URL.
+      // The advice about placeholders would be wrong then too.
+      const guide = issuer.shown
+        ? []
+        : [make("p", undefined, issuer.visitorText), ...(issuer.visitorFields?.() ?? [])];
+      issuer.area.replaceChildren(...guide, login);
+      if (!issuer.shown) issuer.clear();
+    }
     machines.replaceChildren();
     machines.hidden = true;
   };
 
-  const renderAdmin = () => {
+  const issueForm = (issuer: Issuer) => {
     const form = make("form", "join-form");
     form.noValidate = true;
-    const name = field("join-name", "Nama mesin");
+    const name = field(issuer.inputId, "Nama mesin");
     name.input.maxLength = MAX_NAME_CHARS;
-    name.input.placeholder = "contoh: laptop kantor";
-    const submit = make("button", "btn", "Buat token");
+    name.input.placeholder = issuer.placeholder;
+    const submit = make("button", "btn", `Buat ${issuer.what}`);
     submit.type = "submit";
     form.append(name.label, name.input, submit);
+    const refuse = (text: string) => {
+      setStatus(issuer, text, true);
+      name.input.focus();
+    };
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (submit.disabled) return;
+      if (creating) return;
       const value = name.input.value.trim();
-      if (value === "") {
-        setStatus("Isi nama mesin dulu.", true);
-        name.input.focus();
-        return;
-      }
+      if (value === "") return refuse("Isi nama mesin dulu.");
+      const problem = issuer.check?.(value);
+      if (problem) return refuse(problem);
       submit.disabled = true;
       creating = true;
-      setStatus("");
-      const r = await deps.createToken(value);
+      setStatus(issuer, "");
+      const r = await deps.createToken(value, issuer.kind);
       creating = false;
       submit.disabled = false;
       if (!overlay.isConnected) return;
+      // The admin may have switched tabs meanwhile; a one-time value must not arrive unseen.
+      showTab(issuer.kind);
       if (!r.ok) {
         if (r.error === "unauthorized") return sessionEnded();
-        setStatus(r.error === "network" ? LOST_REPLY_TEXT : ERROR_TEXT[r.error], true);
         if (r.error === "network") void loadList();
-        name.input.focus();
-        return;
+        return refuse(r.error === "network" ? LOST_REPLY_TEXT : ERROR_TEXT[r.error]);
       }
-      shown = r.info;
-      command.set(claudeCommand(deps.origin, r.token));
-      setStatus("");
+      issuer.shown = r.info;
+      issuer.fill(r.token, r.info);
+      setStatus(issuer, "");
       name.input.value = "";
       known = [...known, r.info];
       renderList();
-      command.copy.focus();
+      issuer.focus();
     });
-    tokenArea.replaceChildren(form);
+    if (issuer.hint === undefined) return [form];
+    const hint = make("p", "join-hint", issuer.hint);
+    hint.id = `${issuer.inputId}-hint`;
+    name.input.setAttribute("aria-describedby", hint.id);
+    return [form, hint];
+  };
+
+  const renderAdmin = () => {
+    for (const issuer of issuers) {
+      issuer.area.replaceChildren(...issueForm(issuer));
+      if (!issuer.shown) issuer.clear();
+      setStatus(issuer, "");
+    }
     machines.replaceChildren(make("h3", undefined, "Mesin terdaftar"), list, listStatus, listNote);
     machines.hidden = false;
     known = [];
@@ -451,7 +557,6 @@ export function openJoinModal(doc: Document, deps: JoinDeps): JoinModal | null {
       if (next === "public") return sessionEnded();
       mode = next;
       renderAdmin();
-      setStatus("");
     },
   };
 }
