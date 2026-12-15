@@ -16,6 +16,8 @@ import {
   type HubSocket,
   type KvStore,
   LOGIN_FAILURES_KEY,
+  MACHINE_TOKENS_KEY,
+  MAX_MACHINE_TOKENS,
   type OfficeConfig,
   OfficeCore,
   type Scheduler,
@@ -337,5 +339,70 @@ describe("OfficeCore.state", () => {
     await core.alarm();
 
     expect(pub.messages().at(-1)).toMatchObject({ type: "upsert", agent: { status: "idle" } });
+  });
+});
+
+describe("OfficeCore machine tokens", () => {
+  const hash = (n: number) => n.toString(16).padStart(64, "0").split("").reverse().join("");
+
+  it("adds, lists without the hash, survives a reload and revokes", async () => {
+    const { store, core } = setup();
+    await core.load();
+    const added = await core.addToken("laptop", hash(1));
+    const id = hash(1).slice(0, 12);
+    const info = { id, name: "laptop", createdAt: new Date(T0).toISOString() };
+    expect(added).toEqual({ ok: true, token: info });
+    expect(await core.listTokens()).toEqual([info]);
+
+    const next = setup();
+    next.store.data.set(MACHINE_TOKENS_KEY, store.data.get(MACHINE_TOKENS_KEY));
+    await next.core.load();
+    expect(await next.core.hasToken(hash(1))).toBe(true);
+    expect(await next.core.hasToken(hash(2))).toBe(false);
+    expect(await next.core.revokeToken(id)).toBe(true);
+    expect(await next.core.hasToken(hash(1))).toBe(false);
+    expect(await next.core.revokeToken(id)).toBe(false);
+    expect(next.store.data.get(MACHINE_TOKENS_KEY)).toEqual([]);
+  });
+
+  it("refuses a name in use, ignoring case, even for parallel requests", async () => {
+    const { core } = setup();
+    await core.load();
+    const results = await Promise.all([
+      core.addToken("Laptop", hash(1)),
+      core.addToken("laptop", hash(2)),
+      core.addToken("server", hash(3)),
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, false, true]);
+    expect(results[1]).toEqual({ ok: false, error: "name_taken" });
+    expect((await core.listTokens()).map((t) => t.name)).toEqual(["Laptop", "server"]);
+  });
+
+  it("stops at the limit", async () => {
+    const { core } = setup();
+    await core.load();
+    for (let i = 0; i < MAX_MACHINE_TOKENS; i++) await core.addToken(`m${i}`, hash(i + 1));
+    expect(await core.addToken("one more", hash(999))).toEqual({
+      ok: false,
+      error: "token_limit",
+    });
+  });
+
+  it("keeps a token valid when revoking could not be saved", async () => {
+    const { store, core } = setup();
+    await core.load();
+    await core.addToken("laptop", hash(1));
+    store.failPuts = true;
+    await expect(core.revokeToken(hash(1).slice(0, 12))).rejects.toThrow("storage down");
+    expect(await core.hasToken(hash(1))).toBe(true);
+  });
+
+  it("never sends token data to sockets", async () => {
+    const { core, connect } = setup();
+    await core.load();
+    const sockets = [connect("public"), connect("detail", T0 + 60_000)];
+    await core.addToken("machine-name-marker", hash(1));
+    sockets.push(connect("public"), connect("detail", T0 + 60_000));
+    expect(sockets.flatMap((s) => s.frames).join("")).not.toContain("machine-name-marker");
   });
 });

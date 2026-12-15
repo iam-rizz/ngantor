@@ -1,12 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import type { NgantorEvent, OfficeState } from "@ngantor/core";
 import {
+  type AddTokenResult,
   type Channel,
   type HubSocket,
   type LoginLock,
   OfficeCore,
   PING_FRAME,
   PONG_FRAME,
+  type TokenInfo,
   WS_CLOSE_GOING_AWAY,
 } from "@ngantor/hub";
 
@@ -119,6 +121,22 @@ export class Office extends DurableObject<Env> {
 
   loginSucceeded(ip: string): Promise<void> {
     return this.core.loginSucceeded(ip);
+  }
+
+  hasToken(hash: string): Promise<boolean> {
+    return this.core.hasToken(hash);
+  }
+
+  listTokens(): Promise<TokenInfo[]> {
+    return this.core.listTokens();
+  }
+
+  addToken(name: string, hash: string): Promise<AddTokenResult> {
+    return this.core.addToken(name, hash);
+  }
+
+  revokeToken(id: string): Promise<boolean> {
+    return this.core.revokeToken(id);
   }
 
   alarm(): Promise<void> {

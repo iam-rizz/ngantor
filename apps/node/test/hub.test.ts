@@ -366,6 +366,34 @@ describe("bun hub lifecycle", () => {
     }
   });
 
+  it("keeps machine tokens across a restart until they are revoked", async () => {
+    const dataDir = tempDir();
+    const first = await startHub(BASE_ENV, dataDir);
+    const post = (hub: Hub, path: string, body: unknown, headers: Record<string, string>) =>
+      fetch(`${hub.url}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const cookie = cookiePair((await login(first)).headers.get("set-cookie"));
+    const created = await post(first, "/auth/tokens", { name: "laptop" }, { cookie });
+    expect(created.status).toBe(201);
+    const { id, token } = (await created.json()) as { id: string; token: string };
+    expect(await first.stop()).toBe(0);
+
+    const second = await startHub(BASE_ENV, dataDir);
+    try {
+      const authorization = `Bearer ${token}`;
+      const send = () => post(second, "/ingest/claude-code", event(), { authorization });
+      expect((await send()).status).toBe(202);
+      const revoked = await post(second, "/auth/tokens/revoke", { id }, { cookie });
+      expect(revoked.status).toBe(204);
+      expect((await send()).status).toBe(401);
+    } finally {
+      await second.stop();
+    }
+  });
+
   it("closes open sockets with 1001 on shutdown", async () => {
     const hub = await startHub(BASE_ENV);
     const c = await openWs(hub.url);

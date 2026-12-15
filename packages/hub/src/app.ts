@@ -1,9 +1,12 @@
 import {
+  bearerToken,
   clearSessionCookie,
+  generateToken,
   HERMES_MIN_SECRET_CHARS,
   type HermesOrigin,
   hermesIpKey,
   isHermesHost,
+  isTokenShape,
   MAX_CREDENTIAL_CHARS,
   MIN_SESSION_SECRET_CHARS,
   mapHermes,
@@ -15,6 +18,7 @@ import {
   readCookie,
   SESSION_COOKIE,
   sessionCookie,
+  sha256Hex,
   signSession,
   timingSafeEqual,
   verifyBearer,
@@ -25,11 +29,13 @@ import {
 import { Hono } from "hono";
 import type { LoginLock } from "./office";
 import type { ClientInfo } from "./proxy";
+import { type AddTokenResult, machineName, TOKEN_ID_CHARS, type TokenInfo } from "./tokens";
 
 export const MAX_BODY_BYTES = 8192;
 // Hermes sends each hook's full kwargs, so pre_llm_call carries the whole conversation.
 export const HERMES_MAX_BODY_BYTES = 1_048_576;
 const MAX_LOGIN_BODY_BYTES = 1024;
+const MAX_TOKEN_BODY_BYTES = 1024;
 const UNKNOWN_IP = "unknown";
 const HERMES_SIGNATURE_HEADER = "x-hermes-signature-256";
 const HERMES_SOURCE_ID = "hermes";
@@ -48,6 +54,10 @@ export interface OfficePort {
   ingest(ev: NgantorEvent, credId: string): Promise<"ok" | "rate_limited">;
   checkLogin(ip: string): Promise<LoginLock>;
   loginSucceeded(ip: string): Promise<void>;
+  hasToken(hash: string): Promise<boolean>;
+  listTokens(): Promise<TokenInfo[]>;
+  addToken(name: string, hash: string): Promise<AddTokenResult>;
+  revokeToken(id: string): Promise<boolean>;
 }
 
 export type WsChannel = { kind: "public" } | { kind: "detail"; exp: number };
@@ -75,9 +85,12 @@ type ErrorCode =
   | "locked"
   | "login_disabled"
   | "https_required"
-  | "hermes_disabled";
+  | "hermes_disabled"
+  | "name_taken"
+  | "token_limit"
+  | "not_found";
 
-const fail = (code: ErrorCode, status: 400 | 401 | 403 | 413 | 415 | 429 | 503) =>
+const fail = (code: ErrorCode, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 503) =>
   Response.json({ error: code }, { status });
 
 // Structural check only; verifyPassword does the real work and never throws.
@@ -141,8 +154,83 @@ async function readCapped(req: Request, max = MAX_BODY_BYTES): Promise<string | 
   return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
+// The parsed object, or the error response to send.
+async function readJsonObject(
+  req: Request,
+  max: number,
+): Promise<Record<string, unknown> | Response> {
+  const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") return fail("unsupported_media_type", 415);
+  const text = await readCapped(req, max);
+  if (text === null) return fail("too_large", 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return fail("invalid", 400);
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return fail("invalid", 400);
+  return body as Record<string, unknown>;
+}
+
 export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: E }> {
   const app = new Hono<{ Bindings: E }>();
+
+  // Tokens from the env list and tokens made on the web page are equally valid. The office is only
+  // asked about plausible tokens, so junk requests do not wake it.
+  const authenticate = async (header: string | null, env: E): Promise<string | null> => {
+    const listed = await verifyBearer(header, parseHashList(env.NGANTOR_TOKEN_HASHES));
+    if (listed.ok) return listed.credId;
+    const token = bearerToken(header);
+    if (token === null || !isTokenShape(token)) return null;
+    const hash = await sha256Hex(token);
+    return (await deps.office(env).hasToken(hash)) ? hash.slice(0, TOKEN_ID_CHARS) : null;
+  };
+
+  // Guards shared by the token routes; null means the request comes from the signed-in admin.
+  const refuseNonAdmin = async (req: Request, env: E): Promise<Response | null> => {
+    const config = loginConfig(env);
+    if (!config) return fail("login_disabled", 503);
+    const client = deps.client(req, env);
+    if (!client.secure && !client.loopback) return fail("https_required", 403);
+    if (req.method !== "GET" && !originOk(req, client)) return fail("bad_origin", 403);
+    const cookie = readCookie(req.headers.get("cookie"), SESSION_COOKIE);
+    const session = await verifySession(cookie, config.secret, config.user, Date.now());
+    return session.ok ? null : fail("unauthorized", 401);
+  };
+
+  app.use("/auth/tokens/*", async (c, next) => {
+    const refused = await refuseNonAdmin(c.req.raw, c.env);
+    if (refused) c.res = refused;
+    else await next();
+    c.res.headers.set("Cache-Control", "no-store");
+  });
+
+  app.get("/auth/tokens", async (c) =>
+    c.json({
+      tokens: await deps.office(c.env).listTokens(),
+      envTokens: parseHashList(c.env.NGANTOR_TOKEN_HASHES).length,
+    }),
+  );
+
+  app.post("/auth/tokens", async (c) => {
+    const body = await readJsonObject(c.req.raw, MAX_TOKEN_BODY_BYTES);
+    if (body instanceof Response) return body;
+    const name = machineName(body.name);
+    if (name === null) return fail("invalid", 400);
+    const token = generateToken();
+    const added = await deps.office(c.env).addToken(name, await sha256Hex(token));
+    if (!added.ok) return fail(added.error, 409);
+    return c.json({ ...added.token, token }, 201);
+  });
+
+  app.post("/auth/tokens/revoke", async (c) => {
+    const body = await readJsonObject(c.req.raw, MAX_TOKEN_BODY_BYTES);
+    if (body instanceof Response) return body;
+    if (typeof body.id !== "string") return fail("invalid", 400);
+    if (!(await deps.office(c.env).revokeToken(body.id))) return fail("not_found", 404);
+    return c.body(null, 204);
+  });
 
   app.get("/healthz", (c) => c.json({ ok: true }));
 
@@ -151,11 +239,8 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
       const text = await readCapped(c.req.raw);
       if (text === null) return fail("too_large", 413);
 
-      const auth = await verifyBearer(
-        c.req.header("authorization") ?? null,
-        parseHashList(c.env.NGANTOR_TOKEN_HASHES),
-      );
-      if (!auth.ok) return fail("unauthorized", 401);
+      const credId = await authenticate(c.req.header("authorization") ?? null, c.env);
+      if (credId === null) return fail("unauthorized", 401);
 
       let body: unknown;
       try {
@@ -179,7 +264,7 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
         return fail("wrong_source", 400);
       }
 
-      const result = await deps.office(c.env).ingest(parsed.event, auth.credId);
+      const result = await deps.office(c.env).ingest(parsed.event, credId);
       if (result === "rate_limited") return fail("rate_limited", 429);
       return c.json({ ok: true }, 202);
     });
@@ -226,22 +311,9 @@ export function createApp<E extends HubEnv>(deps: HubDeps<E>): Hono<{ Bindings: 
     // Before checkLogin so plain-http attempts never reserve a lockout slot.
     if (!client.secure && !client.loopback) return fail("https_required", 403);
     if (!originOk(req, client)) return fail("bad_origin", 403);
-    const mediaType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (mediaType !== "application/json") {
-      return fail("unsupported_media_type", 415);
-    }
-    const text = await readCapped(req, MAX_LOGIN_BODY_BYTES);
-    if (text === null) return fail("too_large", 413);
-
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      return fail("invalid", 400);
-    }
-    if (typeof body !== "object" || body === null || Array.isArray(body))
-      return fail("invalid", 400);
-    const { username, password } = body as Record<string, unknown>;
+    const body = await readJsonObject(req, MAX_LOGIN_BODY_BYTES);
+    if (body instanceof Response) return body;
+    const { username, password } = body;
     if (
       typeof username !== "string" ||
       typeof password !== "string" ||

@@ -14,6 +14,7 @@ import {
   type HubEnv,
   type LoginLock,
   type OfficePort,
+  type TokenInfo,
   type WsChannel,
 } from "../src/index";
 
@@ -39,7 +40,9 @@ function harness(client: ClientInfo = { ip: "203.0.113.5", secure: true, loopbac
     checkLogin: [] as string[],
     loginSucceeded: [] as string[],
     upgrade: [] as WsChannel[],
+    hasToken: [] as string[],
   };
+  const machines = new Map<string, TokenInfo & { hash: string }>();
   const office: OfficePort = {
     ingest: async (ev, credId) => {
       calls.ingest.push({ ev, credId });
@@ -52,6 +55,19 @@ function harness(client: ClientInfo = { ip: "203.0.113.5", secure: true, loopbac
     loginSucceeded: async (ip) => {
       calls.loginSucceeded.push(ip);
     },
+    hasToken: async (hash) => {
+      calls.hasToken.push(hash);
+      return [...machines.values()].some((m) => m.hash === hash);
+    },
+    listTokens: async () => [...machines.values()].map(({ hash: _hash, ...info }) => info),
+    addToken: async (name, hash) => {
+      if (name === "taken") return { ok: false, error: "name_taken" };
+      if (name === "full") return { ok: false, error: "token_limit" };
+      const token = { id: hash.slice(0, 12), name, createdAt: "2026-12-15T00:00:00.000Z" };
+      machines.set(token.id, { ...token, hash });
+      return { ok: true, token };
+    },
+    revokeToken: async (id) => machines.delete(id),
   };
   const app = createApp<HubEnv>({
     office: () => office,
@@ -225,5 +241,155 @@ describe("createApp", () => {
       expect(res.status).toBe(426);
       expect(calls.upgrade).toEqual([]);
     });
+  });
+});
+
+describe("machine tokens", () => {
+  const cookie = async (now = Date.now()) =>
+    `${SESSION_COOKIE}=${await signSession(ADMIN, SESSION_SECRET, now)}`;
+  const post = async (body: unknown, headers: Record<string, string> = {}) => ({
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: ORIGIN,
+      cookie: await cookie(),
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const TOKENS = `${ORIGIN}/auth/tokens`;
+  const REVOKE = `${ORIGIN}/auth/tokens/revoke`;
+  const send = (token: string) => ({
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      v: 1,
+      source: "claude-code",
+      agentId: "a1",
+      kind: "session.start",
+      label: { name: "Claude" },
+      ts: new Date().toISOString(),
+    }),
+  });
+
+  it("creates a token that ingests until it is revoked", async () => {
+    const { app, calls } = harness();
+    const created = await app.request(TOKENS, await post({ name: "  laptop  " }), env);
+    expect(created.status).toBe(201);
+    expect(created.headers.get("cache-control")).toBe("no-store");
+    const body = (await created.json()) as { id: string; name: string; token: string };
+    expect(body.name).toBe("laptop");
+    expect(body.token).toMatch(/^ngt_live_[A-Za-z0-9_-]{43}$/);
+    expect(body.id).toBe((await sha256Hex(body.token)).slice(0, 12));
+
+    const listed = await app.request(TOKENS, { headers: { cookie: await cookie() } }, env);
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("cache-control")).toBe("no-store");
+    const text = await listed.text();
+    expect(JSON.parse(text)).toEqual({
+      tokens: [{ id: body.id, name: "laptop", createdAt: "2026-12-15T00:00:00.000Z" }],
+      envTokens: 0,
+    });
+    expect(text).not.toContain(await sha256Hex(body.token));
+
+    const ok = await app.request(`${ORIGIN}/ingest/claude-code`, send(body.token), env);
+    expect(ok.status).toBe(202);
+    expect(calls.ingest[0]?.credId).toBe(body.id);
+
+    expect((await app.request(REVOKE, await post({ id: body.id }), env)).status).toBe(204);
+    const gone = await app.request(`${ORIGIN}/ingest/claude-code`, send(body.token), env);
+    expect(gone.status).toBe(401);
+    const again = await app.request(REVOKE, await post({ id: body.id }), env);
+    expect(again.status).toBe(404);
+    expect(await again.json()).toEqual({ error: "not_found" });
+  });
+
+  it("asks the office only about well-formed tokens that the env list does not know", async () => {
+    const { app, calls } = harness();
+    const token = `ngt_live_${"A".repeat(43)}`;
+    const withEnv = { ...env, NGANTOR_TOKEN_HASHES: await sha256Hex(token) };
+    expect((await app.request(`${ORIGIN}/ingest/claude-code`, send(token), withEnv)).status).toBe(
+      202,
+    );
+    for (const bad of ["x", "ngt_live_short", `ngt_live_${"A".repeat(44)}`]) {
+      const res = await app.request(`${ORIGIN}/ingest/claude-code`, send(bad), withEnv);
+      expect(res.status).toBe(401);
+    }
+    expect(calls.hasToken).toEqual([]);
+    const other = send(`ngt_live_${"B".repeat(43)}`);
+    expect((await app.request(`${ORIGIN}/ingest/generic`, other, withEnv)).status).toBe(401);
+    expect(calls.hasToken).toHaveLength(1);
+  });
+
+  it("counts env tokens without listing them", async () => {
+    const { app } = harness();
+    const hashes = [await sha256Hex("a"), await sha256Hex("b")].join(",");
+    const res = await app.request(
+      TOKENS,
+      { headers: { cookie: await cookie() } },
+      { ...env, NGANTOR_TOKEN_HASHES: hashes },
+    );
+    expect(await res.json()).toEqual({ tokens: [], envTokens: 2 });
+  });
+
+  it("refuses every route without a valid session", async () => {
+    const { app } = harness();
+    const expired = await cookie(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    for (const value of ["", "ngantor_session=forged", expired]) {
+      const list = await app.request(TOKENS, { headers: { cookie: value } }, env);
+      const create = await app.request(TOKENS, await post({ name: "x" }, { cookie: value }), env);
+      const revoke = await app.request(REVOKE, await post({ id: "x" }, { cookie: value }), env);
+      for (const res of [list, create, revoke]) {
+        expect(res.status).toBe(401);
+        expect(await res.json()).toEqual({ error: "unauthorized" });
+      }
+    }
+  });
+
+  it("refuses cross-site posts, plain http and a hub without login", async () => {
+    const evil = await post({ name: "x" }, { origin: "https://evil.test" });
+    const a = await harness().app.request(TOKENS, evil, env);
+    expect([a.status, await a.json()]).toEqual([403, { error: "bad_origin" }]);
+
+    const plain = harness({ ip: "203.0.113.5", secure: false, loopback: false });
+    const b = await plain.app.request(TOKENS, await post({ name: "x" }), env);
+    expect([b.status, await b.json()]).toEqual([403, { error: "https_required" }]);
+
+    const c = await harness().app.request(TOKENS, await post({ name: "x" }), {});
+    expect([c.status, await c.json()]).toEqual([503, { error: "login_disabled" }]);
+  });
+
+  it("refuses bad bodies", async () => {
+    const { app } = harness();
+    const bad = [
+      "not json",
+      "[]",
+      {},
+      { name: 7 },
+      { name: "   " },
+      { name: "a".repeat(41) },
+      { name: "a\nb" },
+      { name: "a\u202eb" },
+    ];
+    for (const body of bad) {
+      const res = await app.request(TOKENS, await post(body), env);
+      expect([JSON.stringify(body), res.status]).toEqual([JSON.stringify(body), 400]);
+    }
+    expect((await app.request(REVOKE, await post({ id: 7 }), env)).status).toBe(400);
+    const form = await post({ name: "x" }, { "content-type": "text/plain" });
+    expect((await app.request(TOKENS, form, env)).status).toBe(415);
+    const big = await post({ name: "x".repeat(2000) });
+    expect((await app.request(TOKENS, big, env)).status).toBe(413);
+  });
+
+  it("maps office refusals to 409", async () => {
+    const { app } = harness();
+    for (const [name, error] of [
+      ["taken", "name_taken"],
+      ["full", "token_limit"],
+    ]) {
+      const res = await app.request(TOKENS, await post({ name }), env);
+      expect([res.status, await res.json()]).toEqual([409, { error }]);
+    }
   });
 });

@@ -17,12 +17,21 @@ import {
   recordLoginFailure,
   type ServerMessage,
   tick,
+  timingSafeEqual,
   toActivityItem,
 } from "@ngantor/core";
 import type { Channel, HubSocket, KvStore, OfficeConfig, Scheduler, SocketSet } from "./ports";
+import {
+  type AddTokenResult,
+  type MachineToken,
+  planAddToken,
+  type TokenInfo,
+  tokenInfo,
+} from "./tokens";
 
 export const STATE_KEY = "state";
 export const LOGIN_FAILURES_KEY = "login-failures";
+export const MACHINE_TOKENS_KEY = "machine-tokens";
 export const EVENTS_PER_SECOND = 20;
 export const PING_FRAME = "ping";
 export const PONG_FRAME = "pong";
@@ -43,6 +52,7 @@ export interface OfficeDeps {
 export class OfficeCore {
   private office: OfficeState = emptyOffice();
   private loginFailures: LoginFailures = Object.create(null);
+  private tokens: readonly MachineToken[] = [];
   private readonly store: KvStore;
   private readonly scheduler: Scheduler;
   private readonly sockets: SocketSet;
@@ -75,6 +85,7 @@ export class OfficeCore {
     const stored = await this.store.get<LoginFailures>(LOGIN_FAILURES_KEY);
     // Rebuilt on a null-prototype object: the stored copy is plain and IP keys are attacker-influenced.
     this.loginFailures = Object.assign(Object.create(null), stored ?? {});
+    this.tokens = (await this.store.get<MachineToken[]>(MACHINE_TOKENS_KEY)) ?? [];
     await this.reschedule();
   }
 
@@ -141,6 +152,41 @@ export class OfficeCore {
       if (changes.length > 0) await this.commit(state, changes);
       await this.reschedule();
     });
+  }
+
+  async hasToken(hash: string): Promise<boolean> {
+    let found = false;
+    for (const t of this.tokens) {
+      if (timingSafeEqual(hash, t.hash)) found = true;
+    }
+    return found;
+  }
+
+  async listTokens(): Promise<TokenInfo[]> {
+    return this.tokens.map(tokenInfo);
+  }
+
+  addToken(name: string, hash: string): Promise<AddTokenResult> {
+    return this.exclusive(async () => {
+      const plan = planAddToken(this.tokens, name, hash, this.now());
+      if (!plan.ok) return plan;
+      await this.saveTokens([...this.tokens, plan.token]);
+      return { ok: true, token: tokenInfo(plan.token) };
+    });
+  }
+
+  revokeToken(id: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const rest = this.tokens.filter((t) => t.id !== id);
+      if (rest.length === this.tokens.length) return false;
+      await this.saveTokens(rest);
+      return true;
+    });
+  }
+
+  private async saveTokens(tokens: readonly MachineToken[]): Promise<void> {
+    await this.store.put(MACHINE_TOKENS_KEY, tokens);
+    this.tokens = tokens;
   }
 
   // Every operation reads memory, awaits storage, then writes memory. One at a time, so two that
