@@ -142,8 +142,6 @@ Open `https://hub.example.com/` in a browser, then install the Claude Code hook 
 npx @ngantor/claude-code install --url https://hub.example.com --token ngt_live_...
 ```
 
-Until the package is published, build it from the checkout on the agent machine (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
-
 ## 7. Hermes webhook (optional)
 
 Append a random secret of at least 32 characters to `.env` and apply it:

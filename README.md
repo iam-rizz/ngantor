@@ -45,8 +45,6 @@ The hub runs in one of two places:
    npx @ngantor/claude-code install --url https://YOUR_HUB.workers.dev --token ngt_live_...
    ```
 
-   Until the package is published, build it (`npm run build -w adapters/claude-code`) and run `node adapters/claude-code/dist/cli.mjs install --url ... --token ...`.
-
    The installer copies the hook to `~/.ngantor/hook.mjs`, writes `~/.ngantor/config.json` (mode 0600), and adds hook entries to `~/.claude/settings.json`. The first install saves the old file as `settings.json.ngantor-backup`. Your own hooks are left alone. The hook runs the Node binary that ran the installer; if that binary disappears (for example after an nvm upgrade), it falls back to `node` on your `PATH`.
 
    To remove it again, run `npx @ngantor/claude-code uninstall`. That takes out only the Ngantor entries.

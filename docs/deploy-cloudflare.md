@@ -104,16 +104,15 @@ On the adapter side, `NGANTOR_DETAIL` (`none`, `basic`, `full`; default `basic`)
 ## 7. Install the hook
 
 ```sh
-npm run build -w adapters/claude-code
-node adapters/claude-code/dist/cli.mjs install --url https://YOUR_HUB.workers.dev --token ngt_live_...
+npx @ngantor/claude-code install --url https://YOUR_HUB.workers.dev --token ngt_live_...
 ```
 
-Once `@ngantor/claude-code` is published, use `npx @ngantor/claude-code install ...` instead. Restart running Claude Code sessions afterwards.
+Restart running Claude Code sessions afterwards.
 
 ### Uninstalling the hook
 
 ```sh
-node adapters/claude-code/dist/cli.mjs uninstall
+npx @ngantor/claude-code uninstall
 ```
 
 This removes the Ngantor entries from your Claude Code settings. `~/.ngantor/hook.log` and `~/.ngantor/warned.json` are kept so you can read them.
