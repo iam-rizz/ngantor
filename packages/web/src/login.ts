@@ -1,8 +1,8 @@
 import type { LoginResult, login as loginFn } from "./auth";
+import { mountModal } from "./modal";
 
 const SECONDS_PER_MINUTE = 60;
 const DEFAULT_LOCK_SECONDS = 60;
-const FOCUSABLE = "input, button:not([disabled])";
 
 export interface LoginDeps {
   login: typeof loginFn;
@@ -57,10 +57,7 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
     return n;
   };
 
-  const overlay = make("div", "overlay");
   const form = make("form", "login");
-  form.setAttribute("role", "dialog");
-  form.setAttribute("aria-modal", "true");
   form.setAttribute("aria-labelledby", "login-title");
   form.noValidate = true;
 
@@ -98,42 +95,13 @@ export function openLoginModal(doc: Document, deps: LoginDeps): void {
   acts.append(cancel, submit);
 
   form.append(title, intro, userLabel, user, passLabel, pass, error, acts);
-  overlay.append(form);
-  doc.body.append(overlay);
 
   let pending = false;
-  const close = () => {
-    if (pending) return;
-    overlay.remove();
-    // Store events re-render the panel, so the original opener may be detached by now.
-    const target = opener?.isConnected
-      ? opener
-      : doc.querySelector<HTMLElement>("[data-action=login]");
-    target?.focus();
-  };
-
+  const { overlay, close } = mountModal(doc, form, {
+    fallbackFocus: "[data-action=login]",
+    canClose: () => !pending,
+  });
   cancel.addEventListener("click", close);
-  overlay.addEventListener("mousedown", (e) => {
-    if (e.target === overlay) close();
-  });
-  overlay.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "Tab") {
-      // Keep focus inside the modal.
-      const items = [...form.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && doc.activeElement === first) {
-        e.preventDefault();
-        last?.focus();
-      } else if (!e.shiftKey && doc.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      }
-    }
-  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
