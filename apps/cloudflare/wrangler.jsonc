@@ -9,9 +9,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/ws", "/ingest/*", "/auth/*", "/healthz"]
   },
-  "vars": {
-    "NGANTOR_PUBLIC_LABELS": "project"
-  },
+  // Vars set once (with --var or in the dashboard) survive later deploys. Without this, a plain
+  // deploy would reset NGANTOR_PUBLIC_LABELS and show hidden project names to the public again.
+  "keep_vars": true,
   "durable_objects": {
     "bindings": [{ "name": "OFFICE", "class_name": "Office" }]
   },

@@ -11,6 +11,7 @@
     "lint": "biome check .",
     "typecheck": "tsc -b",
     "test": "npm test --workspaces --if-present",
+    "deploy:cloudflare": "npm run build -w packages/web && wrangler deploy -c apps/cloudflare/wrangler.jsonc",
     "e2e": "playwright test -c packages/web",
     "e2e:bun": "E2E_HUB=bun playwright test -c packages/web"
   },
